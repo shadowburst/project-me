@@ -1,0 +1,13 @@
+[extensions]
+laravel = "on"
+pest = "on"
+
+[format]
+preset = "laravel"
+
+[lint.rules]
+"functions/no-unused-closure-use" = "error"
+"imports/no-unused" = "error"
+"control-flow/no-useless-return" = "error"
+"statements/no-empty" = "error"
+"style/no-alias-function" = "error"
