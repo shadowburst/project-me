@@ -17,6 +17,7 @@ return [
 
     'ssr' => [
         'enabled' => true,
+        'hot_url' => env('INERTIA_SSR_HOT_URL'),
         'url' => 'http://127.0.0.1:13714',
         // 'bundle' => base_path('bootstrap/ssr/ssr.mjs'),
 
