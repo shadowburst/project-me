@@ -15,6 +15,13 @@ export default defineConfig({
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
                 }),
+                bunny('Fraunces', {
+                    alias: 'display',
+                    weights: [500, 600],
+                    styles: ['normal', 'italic'],
+                    fallbacks: ['Georgia', 'serif'],
+                    preload: [{ weight: 600 }],
+                }),
             ],
         }),
         inertia(),

@@ -12,6 +12,8 @@
 /storage/*.key
 /storage/pail
 /vendor
+/tests/Browser/Screenshots
+/tests/Browser/Traces
 .env
 /.env.before_lerd
 .env.backup

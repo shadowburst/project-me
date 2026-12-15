@@ -1,6 +1,11 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Ai\Classification;
+use Laravel\Ai\Classification\Choice;
+use Laravel\Ai\Prompts\ClassificationPrompt;
+use Laravel\Ai\Responses\Data\BooleanAnswer;
+use Laravel\Ai\Responses\Data\ChoiceAnswer;
 use Tests\TestCase;
 
 /*
@@ -16,7 +21,7 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
-    ->in('Feature');
+    ->in('Feature', 'Browser');
 
 /*
 |--------------------------------------------------------------------------
@@ -44,7 +49,22 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+/** @param array<string, float|string> $overrides */
+function fakeJev(array $overrides = []): void
 {
-    // ..
+    Classification::fake(function (ClassificationPrompt $prompt) use ($overrides): array {
+        $answers = [];
+        foreach ($prompt->questions as $key => $question) {
+            if ($question instanceof Choice) {
+                $options = array_keys($question->options);
+                $choice = $overrides[$key] ?? $options[0];
+                $answers[$key] = new ChoiceAnswer($choice, array_merge(array_fill_keys($options, 0.0), [$choice => 0.9]), 0.9);
+            } else {
+                $default = str_contains($key, '_rule_') || str_contains($key, '_dup_') ? 0.05 : 0.95;
+                $answers[$key] = new BooleanAnswer($overrides[$key] ?? $default);
+            }
+        }
+
+        return $answers;
+    });
 }
