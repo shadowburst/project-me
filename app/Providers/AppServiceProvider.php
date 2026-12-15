@@ -2,7 +2,15 @@
 
 namespace App\Providers;
 
+use App\Models\Change;
+use App\Models\Decision;
+use App\Models\Item;
+use App\Models\Project;
+use App\Models\Question;
+use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
@@ -32,6 +40,17 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        Model::preventLazyLoading(! app()->isProduction());
+
+        Relation::enforceMorphMap([
+            'change' => Change::class,
+            'decision' => Decision::class,
+            'item' => Item::class,
+            'project' => Project::class,
+            'question' => Question::class,
+            'user' => User::class,
+        ]);
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
