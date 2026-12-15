@@ -1,4 +1,5 @@
+secured: true
 services:
-    - postgres
+  - postgres
 workers:
-    - reverb
+  - reverb

@@ -1,4 +1,3 @@
-ignoreScripts: true
 publicHoistPattern:
     - '@inertiajs/core'
 overrides:

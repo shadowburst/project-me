@@ -8,7 +8,7 @@
         "dev": "vp dev",
         "check": "vp check",
         "check:fix": "vp check --fix",
-        "hooks:install": "vp config --no-agent",
+        "prepare": "vp config --no-agent",
         "types:check": "tsc --noEmit"
     },
     "dependencies": {
