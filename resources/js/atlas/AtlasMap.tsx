@@ -3,6 +3,7 @@ import {
     ChevronRight,
     CircleHelp,
     GitFork,
+    Link2,
     ListTree,
     Maximize,
     Minus,
@@ -21,6 +22,7 @@ import { flushSync } from 'react-dom';
 import { mountMap } from './mapCamera';
 import { branchWeights, capacity, layout, tree } from './mapLayout';
 import { mountWheel } from './mapWheel';
+import { StatusIcon, statuses } from './StatusIcon';
 import type { Project } from './types';
 import './map.css';
 
@@ -72,7 +74,9 @@ export default function AtlasMap({
     const [preview, setPreview] = useState(false);
     const [paging, setPaging] = useState({ selected, index: 0, reveal });
     const hierarchy = useMemo(() => tree(project.items), [project.items]);
-    const { byId, children, levels, outline: rows } = hierarchy;
+    const { byId, children, levels, tones, outline: rows } = hierarchy;
+    const tone = (id: number) =>
+        ({ '--tone': tones.get(id) }) as React.CSSProperties;
     const weight = useMemo(() => branchWeights(hierarchy), [hierarchy]);
     const focus = selected === null ? undefined : byId.get(selected);
     const parent =
@@ -100,6 +104,7 @@ export default function AtlasMap({
     const last = Math.max(0, Math.ceil(all.length / size) - 1);
     const offset = Math.min(last, page) * size;
     const visible = all.slice(offset, offset + size);
+    const metaText = box.w < 1140 ? 'sr-only' : undefined;
     const points = layout(
         box.w,
         box.h,
@@ -384,7 +389,7 @@ export default function AtlasMap({
             >
                 <svg className="print-lines" aria-hidden="true">
                     {visible.map((i, n) => (
-                        <g key={i.id}>
+                        <g key={i.id} style={tone(i.id)}>
                             <path
                                 className={
                                     offset + n >= branches.length
@@ -401,7 +406,19 @@ export default function AtlasMap({
                 </span>
                 {items.map((item, i) => {
                     const center = i === 0;
-                    const count = children.get(item?.id ?? null)?.length ?? 0;
+                    const group = children.get(item?.id ?? null) ?? [];
+                    const count = group.length;
+                    const showChildren =
+                        count > 0 && !(preview && item?.description);
+                    let summary;
+                    if (!center && box.w >= 740) {
+                        if (showChildren)
+                            summary = group
+                                .slice(0, 2)
+                                .map((child) => child.title)
+                                .join(' · ');
+                        else if (preview || focus) summary = item?.description;
+                    }
                     const related = i > 0 && offset + i > branches.length;
                     const question =
                         item &&
@@ -411,6 +428,7 @@ export default function AtlasMap({
                             key={item?.id ?? 'project'}
                             data-lens={depths[i]}
                             className={`lens ${points[i].side}`}
+                            style={item && tone(item.id)}
                         >
                             <Echo count={count} />
                             <div
@@ -438,6 +456,9 @@ export default function AtlasMap({
                                     }}
                                 >
                                     <span className="lens-title">
+                                        {!center && item && (
+                                            <StatusIcon status={item.status} />
+                                        )}
                                         {item?.title ?? project.name}
                                     </span>
                                     <span
@@ -448,30 +469,33 @@ export default function AtlasMap({
                                             <span>Level {depths[i]}</span>
                                         )}
                                         {item && (
-                                            <>
-                                                <i
-                                                    className={`dot ${item.status}`}
-                                                />
-                                                {
-                                                    {
-                                                        planned: 'Planned',
-                                                        in_progress:
-                                                            'In progress',
-                                                        done: 'Done',
-                                                    }[item.status]
-                                                }
-                                            </>
+                                            <span className="sr-only">
+                                                {statuses[item.status]}
+                                            </span>
                                         )}
-                                        {related && <span>Related</span>}
+                                        {related && (
+                                            <span title="Related">
+                                                <Link2 />
+                                                <span className={metaText}>
+                                                    Related
+                                                </span>
+                                            </span>
+                                        )}
                                         {count > 0 && (
                                             <span>
                                                 <GitFork size={13} />
                                                 {count}
-                                                {center
-                                                    ? count === 1
-                                                        ? ' branch'
-                                                        : ' branches'
-                                                    : ''}
+                                                <span
+                                                    className={
+                                                        center
+                                                            ? undefined
+                                                            : 'sr-only'
+                                                    }
+                                                >
+                                                    {count === 1
+                                                        ? 'branch'
+                                                        : 'branches'}
+                                                </span>
                                             </span>
                                         )}
                                         {question && (
@@ -483,15 +507,18 @@ export default function AtlasMap({
                                         {!item &&
                                             !count &&
                                             'Add your first idea above'}
-                                    </span>
-                                    {item?.description &&
-                                        !center &&
-                                        (preview || focus) &&
-                                        box.w >= 740 && (
-                                            <span className="lens-description">
-                                                {item.description}
+                                        {summary && (
+                                            <span
+                                                className={
+                                                    showChildren
+                                                        ? 'branch-preview'
+                                                        : 'lens-description'
+                                                }
+                                            >
+                                                {summary}
                                             </span>
                                         )}
+                                    </span>
                                 </button>
                                 {center && details}
                             </div>
@@ -593,7 +620,7 @@ export default function AtlasMap({
                                         choose(item.id);
                                     }}
                                 >
-                                    <span>#{item.number}</span>
+                                    <StatusIcon status={item.status} />
                                     {item.title}
                                 </button>
                             </li>

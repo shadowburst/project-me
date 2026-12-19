@@ -28,12 +28,14 @@ it('opens an example, changes an item and undoes the change on the atlas', funct
     $page = visit('/', ['colorScheme' => $scheme, 'reducedMotion' => 'reduce'])->on()->mobile()->click('Explore a Project Me example')
         ->assertVisible('.map-scene[role=application]')
         ->click('[aria-label="Map outline"]')
+        ->assertDontSeeIn('.map-index', '#1')
         ->assertNoAccessibilityIssues()
         ->click('[aria-label^="Living atlas, level"]')
         ->assertVisible('.focus-card .statuses')
         ->assertNoAccessibilityIssues()
         ->click('Done')
         ->assertSeeIn('.notice', 'Status updated.')
+        ->assertVisible('.statuses [aria-pressed="true"] [title="Done"]')
         ->assertDontSeeIn('.composer', 'Status updated.')
         ->assertScript("Math.abs(document.querySelector('.notice').getBoundingClientRect().x + document.querySelector('.notice').offsetWidth / 2 - innerWidth / 2) < 1");
 
@@ -97,6 +99,7 @@ it('keeps the chat and map tools fixed and follows an idea through each level', 
     $this->actingAs(User::factory()->create());
     $page = visit('/')->click('Explore a Project Me example')
         ->assertVisible('[aria-label="Explore Living atlas"]')
+        ->assertSeeIn('[aria-label="Explore Living atlas"]', 'Zoom into detail')
         ->click('[aria-label="Dismiss exchange"]');
     $positions = "['.composer', '.map-tools'].map(selector => document.querySelector(selector).getBoundingClientRect().x).join(',')";
     $before = $page->script($positions);
@@ -108,6 +111,7 @@ it('keeps the chat and map tools fixed and follows an idea through each level', 
         ->click('Clear filters')
         ->click('.event-toggle')
         ->assertSee('All changes')
+        ->assertSeeIn('.event-title', 'Added “Living atlas” at the top level')
         ->assertNoAccessibilityIssues()
         ->click('[aria-label="Close panel"]')
         ->click('[aria-label="Explore Living atlas"]')
@@ -115,8 +119,10 @@ it('keeps the chat and map tools fixed and follows an idea through each level', 
         ->assertScript("document.querySelector('.composer').getBoundingClientRect().bottom", $chatBottom)
         ->assertSee('One shared map of the project.')
         ->assertVisible('[aria-label="Explore Test keyboard navigation"]')
+        ->assertDontSeeIn('[aria-label="Explore Zoom into detail"]', '#2')
         ->click('[aria-label="Explore Zoom into detail"]')
         ->assertVisible('.center[data-lens="2"] .lens-label')
+        ->assertDontSeeIn('.focus-card', '#2')
         ->assertScript("document.querySelector('.composer').getBoundingClientRect().bottom", $chatBottom)
         ->click('.focus-path [title="Living atlas"]')
         ->assertVisible('.center[data-lens="1"] .lens-label')
@@ -216,6 +222,7 @@ it('finds an exact destination among 2000 nodes with repeated titles on a phone'
         ->assertScript("document.querySelectorAll('.node-results li').length <= 12")
         ->type('[aria-label="Find a node"]', '#2000')
         ->click('.node-results li')
+        ->assertDontSeeIn('.focus-card', '#2000')
         ->assertSeeIn('.focus-card', 'Review')
         ->click('Relate to this node')
         ->assertSeeIn('.focus-card', 'Living atlas')
@@ -242,6 +249,7 @@ it('restores focus and details from history and links without reverting edits', 
         ->assertSeeIn('.statuses [aria-pressed="true"]', 'Done')
         ->back()
         ->assertVisible('[aria-label="Pulse project"]')
+        ->assertVisible('[aria-label="Explore Living atlas"] [title="Done"]')
         ->assertMissing('.panel')
         ->forward()
         ->assertVisible('[aria-label="Pulse Living atlas"]')

@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, History, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { reference } from './NodeSearch';
-import { statuses } from './Panel';
+import { StatusIcon, statuses } from './StatusIcon';
 import type { HistoryEntry, Item, Project } from './types';
 import './versions.css';
 
@@ -32,10 +31,7 @@ function Strip({
     const latest = versions.length - 1;
     const [index, setIndex] = useState(latest);
     const nodes = new Map(project.items.map((node) => [node.id, node]));
-    const name = (id: number) => {
-        const node = nodes.get(id);
-        return node ? `#${node.number} ${node.title}` : 'Archived node';
-    };
+    const name = (id: number) => nodes.get(id)?.title ?? 'Archived node';
     useLayoutEffect(() => {
         const el = strip.current!;
         el.scrollLeft = el.scrollWidth;
@@ -115,7 +111,7 @@ function Strip({
                             </div>
                             <h3>{state.title}</h3>
                             <div className="version-status">
-                                <span className={`dot ${state.status}`} />
+                                <StatusIcon status={state.status} />
                                 {statuses[state.status]}
                             </div>
                             <p>{state.description || 'No description'}</p>
@@ -228,7 +224,6 @@ export default function Versions({
             <div className="version-heading">
                 <History size={19} />
                 <h2>Node history</h2>
-                <small>{reference(project, item)}</small>
                 <button
                     aria-label="Close history"
                     onClick={() => dialog.current?.close()}

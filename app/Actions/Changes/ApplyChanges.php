@@ -540,10 +540,10 @@ class ApplyChanges
             for ($node = $item; $node->parent_id !== null; $node = $parent) {
                 $parent = $items[$node->parent_id] ?? null;
                 if (! $parent) {
-                    $this->invalid("#{$node->number} needs an active parent.");
+                    $this->invalid("“{$node->title}” needs an active parent.");
                 }
                 if (isset($seen[$parent->id])) {
-                    $this->invalid("#{$item->number} cannot be placed inside itself.");
+                    $this->invalid("“{$item->title}” cannot be placed inside itself.");
                 }
                 $seen[$parent->id] = true;
             }

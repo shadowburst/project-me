@@ -31,6 +31,7 @@ import {
     destinationHint,
     destinations,
     NodeSearch,
+    nodeText,
     type PickAction,
 } from '../atlas/NodeSearch';
 import Versions from '../atlas/Versions';
@@ -621,9 +622,7 @@ export default function Atlas({
                     {pick && item ? (
                         <div className="pick-bar">
                             <strong>{pick.action}</strong>
-                            <span title={item.title}>
-                                #{item.number} · {item.title}
-                            </span>
+                            <span title={item.title}>{item.title}</span>
                             <button onClick={closeAction}>
                                 <X size={16} />
                                 Cancel
@@ -786,7 +785,7 @@ export default function Atlas({
                             title="Clear question"
                             onClick={() => select(null)}
                         >
-                            <span>{question.text}</span>
+                            <span>{nodeText(question.text)}</span>
                             <X size={14} />
                         </button>
                     )}
@@ -841,7 +840,7 @@ export default function Atlas({
                             setReading(e.currentTarget.matches(':hover'))
                         }
                     >
-                        <p role="status">{reply.message}</p>
+                        <p role="status">{nodeText(reply.message)}</p>
                         {affected && affected.id !== selected && change && (
                             <button
                                 onClick={() => {
@@ -896,7 +895,7 @@ export default function Atlas({
                 )}
                 {(error || updated) && (
                     <div className="notice" role={error ? 'alert' : 'status'}>
-                        {error || updated}
+                        {nodeText(error || updated)}
                         <button
                             aria-label="Dismiss notice"
                             onClick={() => {

@@ -16,7 +16,8 @@ import {
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from './Fields';
-import { NodeField, reference, type PickAction } from './NodeSearch';
+import { NodeField, nodeText, reference, type PickAction } from './NodeSearch';
+import { StatusIcon, statuses } from './StatusIcon';
 import './panel.css';
 import type {
     HistoryEntry,
@@ -47,12 +48,6 @@ type Props = {
     visit: (id: number) => void;
     answer: (q: Question) => void;
     close: () => void;
-};
-
-export const statuses = {
-    planned: 'Planned',
-    in_progress: 'In progress',
-    done: 'Done',
 };
 
 const actions = [
@@ -88,7 +83,7 @@ export function ItemDetails({
                             act({ action: 'status', item_id: item.id, status })
                         }
                     >
-                        <span className={`dot ${status}`} />
+                        <StatusIcon status={status} />
                         {statuses[status]}
                     </button>
                 ))}
@@ -134,7 +129,7 @@ function NodeEditor({ project, item, act, close, view }: Props) {
                         href={`/projects/${project.id}?item=${node.number}`}
                         title="Permanent link to this node"
                     >
-                        {reference(project, node)}
+                        Permanent link
                         <ArrowUpRight size={14} />
                     </a>
                     {!!children.length && (
@@ -311,7 +306,8 @@ function Links({
                         key={i.id}
                         onClick={() => visit(i.id)}
                     >
-                        <span className={`dot ${i.status}`} />
+                        <StatusIcon status={i.status} />
+                        <span className="sr-only">{statuses[i.status]}</span>
                         {i.title}
                         <ChevronRight size={15} />
                     </button>
@@ -426,7 +422,7 @@ function Discussion({
                         ) : (
                             <small>Whole project</small>
                         )}
-                        <p>{q.text}</p>
+                        <p>{nodeText(q.text)}</p>
                         {decision && (
                             <p>
                                 <strong>Current rule:</strong> {decision.text}
@@ -454,9 +450,10 @@ function Discussion({
                                 <summary>Source in history</summary>
                                 {source.map((h) => (
                                     <p key={h.id}>
-                                        <strong>{h.actor}</strong> · {h.message}
+                                        <strong>{h.actor}</strong> ·{' '}
+                                        {nodeText(h.message)}
                                         <br />
-                                        {h.reply}
+                                        {nodeText(h.reply)}
                                     </p>
                                 ))}
                             </details>
@@ -527,7 +524,7 @@ const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 
 function historyLine(change: string) {
-    return change
+    return nodeText(change)
         .replace(/^Added (concept|task) /, 'Added ')
         .replace(
             /: (planned|in_progress|done) → (planned|in_progress|done)$/,
@@ -539,10 +536,9 @@ function historyLine(change: string) {
 function TimelineEntry({
     entry,
     items,
-    project,
     act,
     visit,
-}: Pick<Props, 'project' | 'act' | 'visit'> & {
+}: Pick<Props, 'act' | 'visit'> & {
     entry: HistoryEntry;
     items: Map<number, Item>;
 }) {
@@ -566,10 +562,14 @@ function TimelineEntry({
             <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
                 <summary>
                     <span className="event-title">
-                        {headline ? historyLine(headline) : entry.reply}
+                        {headline
+                            ? historyLine(headline)
+                            : nodeText(entry.reply)}
                     </span>
                     {entry.message && !entry.message.startsWith(headline) && (
-                        <span className="event-message">{entry.message}</span>
+                        <span className="event-message">
+                            {nodeText(entry.message)}
+                        </span>
                     )}
                     <span className="event-toggle">
                         <MessageSquareText size={14} />
@@ -586,7 +586,7 @@ function TimelineEntry({
                     <div className="event-body">
                         <div className="event-reply">
                             <strong>Reply</strong>
-                            <p>{entry.reply}</p>
+                            <p>{nodeText(entry.reply)}</p>
                         </div>
                         {changes.length > 1 && (
                             <details>
@@ -614,10 +614,7 @@ function TimelineEntry({
                             className="jump"
                             onClick={() => visit(i.id)}
                         >
-                            <span>
-                                <small>{reference(project, i)}</small>
-                                {i.title}
-                            </span>
+                            {i.title}
                             <ArrowUpRight size={15} />
                         </button>
                     ))}
@@ -629,7 +626,7 @@ function TimelineEntry({
                         onClick={() => visit(affected[0].id)}
                         title={affected[0].title}
                     >
-                        {reference(project, affected[0])}
+                        Open node
                         <ArrowUpRight size={14} />
                     </button>
                 )}
@@ -666,8 +663,8 @@ function Log({
             (!query ||
                 [
                     h.actor,
-                    h.message,
-                    h.reply,
+                    nodeText(h.message),
+                    nodeText(h.reply),
                     ...h.changes.map(historyLine),
                 ].some((value) => value.toLowerCase().includes(query)) ||
                 h.item_ids.some((id) => {
@@ -741,7 +738,7 @@ function Log({
                         {events.map((entry) => (
                             <TimelineEntry
                                 key={entry.id}
-                                {...{ entry, items, project, act, visit }}
+                                {...{ entry, items, act, visit }}
                             />
                         ))}
                     </ol>

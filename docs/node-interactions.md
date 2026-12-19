@@ -33,8 +33,8 @@ activates the button. Escape closes the active view and returns focus to its
 button. Keep arrow keys local to the focused control.
 
 **Use one destination picker.** Keep the source name visible. Let users browse
-branches or search the whole project by title or reference. Show the path to
-distinguish matches, for example `Launch · PM-42 · Marketing › Europe`.
+branches or search the whole project by title. Show the path to
+distinguish matches, for example `Launch · Marketing › Europe`.
 Up/Down highlights a result. Enter or a tap moves the map there. Escape cancels
 the picker. Only **Move here** or **Relate to this node** applies the change.
 

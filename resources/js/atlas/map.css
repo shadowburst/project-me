@@ -5,6 +5,14 @@
     background: var(--paper);
     touch-action: none;
 }
+.lens,
+.print-lines g {
+    --node-color: oklch(from var(--accent) l 0.14 calc(h + var(--tone, 0)));
+}
+.print-lines g {
+    stroke: var(--node-color);
+    stroke-width: 1.5;
+}
 .atlas-map .print-lines {
     position: absolute;
     inset: 0;
@@ -38,13 +46,15 @@
     pointer-events: none;
     background: var(--paper);
     border-radius: 50%;
-    color: var(--muted);
+    color: var(--node-color);
     fill: currentColor;
     stroke-width: 1;
 }
-.center .node-art,
-.lens:has(:hover, :focus-visible) .node-art {
+.lens[data-lens='0'] .node-art {
     color: var(--accent);
+}
+.lens:has(:hover, :focus-visible) .node-art {
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent);
 }
 .afterimage {
     cy: calc(-7px - 3px * var(--open));
@@ -111,6 +121,9 @@
     text-align: right;
     align-items: flex-end;
 }
+.lens:is(.left, .right) .lens-label {
+    padding-block: 4px;
+}
 .lens.left .lens-label::before {
     left: calc(100% + var(--reach));
 }
@@ -161,26 +174,35 @@
 }
 .lens-title {
     scale: var(--title-scale, 1);
-    font: 600 18px/1.2 var(--font-sans);
+    font: 500 17px/1.2 var(--font-sans);
     letter-spacing: -0.025em;
+}
+.lens-title .status-icon {
+    margin-right: 5px;
+    vertical-align: -1px;
 }
 .lens.center .lens-title {
     font-size: 29px;
+    font-weight: 600;
     letter-spacing: -0.045em;
 }
-.lens-meta,
-.lens-meta span {
+.lens-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    max-width: 100%;
     font-size: 12px;
     font-weight: 400;
     color: var(--muted);
+    white-space: nowrap;
 }
-.lens-meta span:not(:first-child) {
-    padding-left: 9px;
-    margin-left: 3px;
-    border-left: 1px solid var(--input);
+.lens-meta:has(> .sr-only:only-child) {
+    position: absolute;
+}
+.lens-meta > span:has(svg) {
+    display: flex;
+    align-items: center;
+    gap: 3px;
 }
 .atlas-map .lens-meta svg {
     width: 14px;
@@ -192,17 +214,12 @@
     line-height: 1.4;
     text-wrap: pretty;
 }
-.lens:not(.center, :hover, :focus-within) .lens-meta:not(:has([aria-label])) {
-    clip-path: inset(50%);
-    pointer-events: none;
-}
-.lens:not(.center) .lens-meta {
-    position: absolute;
-    top: 100%;
-}
-.lens.above .lens-meta {
-    top: auto;
-    bottom: 100%;
+.lens-meta :is(.branch-preview, .lens-description) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
 }
 .lens-content {
     transform-origin: 0 0;
@@ -319,6 +336,7 @@
 }
 .atlas-map.compact .focus-card .lens-description {
     -webkit-line-clamp: 1;
+    margin-bottom: 4px;
 }
 .atlas-map.short .focus-card .lens-description {
     display: none;
@@ -430,11 +448,6 @@
     padding: 8px;
     scroll-margin-top: 85px;
 }
-.map-index li span {
-    color: var(--accent);
-    font-size: 13px;
-    font-weight: 600;
-}
 @media (min-width: 900px) {
     .workspace:has(.panel) .projection-stage {
         right: 382px;
@@ -474,9 +487,6 @@
         font-size: 12px;
         gap: 0;
     }
-    .map-pages button {
-        min-width: 32px;
-    }
     .projection-stage {
         bottom: 72px;
     }
@@ -484,15 +494,20 @@
         min-width: 44px;
         min-height: 44px;
     }
+    .atlas-map .map-pages button {
+        min-width: 32px;
+    }
+}
+@media (max-width: 359px) {
+    .portrait .lens:is(.above, .below) .lens-label {
+        width: 46vw;
+    }
+    .atlas-map .map-tools button {
+        min-width: 36px;
+    }
 }
 .compact {
-    .lens:not(.center) .lens-meta {
-        display: none;
-    }
     .lens .lens-title {
-        -webkit-line-clamp: 1;
-    }
-    .lens-label .lens-description {
         -webkit-line-clamp: 1;
     }
     .lens-label .lens-title {

@@ -637,7 +637,7 @@
     width: 100%;
     justify-content: flex-start;
 }
-.panel-body .jump svg {
+.panel-body .jump > svg {
     margin-left: auto;
 }
 .panel-body p {
@@ -667,20 +667,25 @@
 .panel-body .editor + .row {
     margin-top: 10px;
 }
-.dot {
-    width: 9px;
-    height: 9px;
-    border: 1px solid var(--muted);
-    border-radius: 100%;
+.status-icon {
+    display: inline-flex;
+    vertical-align: middle;
+    color: var(--muted);
     flex: none;
 }
-.dot.in_progress {
-    background: var(--progress);
-    border-color: var(--progress);
+.atlas .status-icon svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2;
 }
-.dot.done {
-    background: var(--done);
-    border-color: var(--done);
+.status-icon.in_progress {
+    color: var(--progress);
+}
+.status-icon.in_progress path {
+    fill: currentColor;
+}
+.status-icon.done {
+    color: var(--done);
 }
 .notice {
     position: absolute;

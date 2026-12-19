@@ -48,7 +48,10 @@ input handling in 1.66. `composer test` runs PHP lint, PHPStan and all Pest suit
   follow the system light or dark mode.
 - The Three.js camera positions Echo circles, curved SVG lines and HTML labels.
   Each circle has up to six rings, one per child. Its size shows the relative
-  child count across all items at the same depth.
+  child count across all items at the same depth. Sibling colors help you follow
+  each line to its node. A circle beside the title shows status: empty for
+  Planned, half-filled for In progress and checked for Done. Wider screens preview up to two
+  child titles before you enter a branch.
 - Select an idea, scroll up or pinch out over it to bring it to the center. The card shows
   the title above the icon, then the description and status controls. Select the center
   again to pulse the map without changing focus. Use Add to create a branch
@@ -64,12 +67,12 @@ input handling in 1.66. `composer test` runs PHP lint, PHPStan and all Pest suit
   Pull an idea to see its connections flex. Release it to let the map settle. This
   gesture does not change the hierarchy. Reduced motion skips the spring effects.
 - Select a node to see **Edit**, **Move**, **Relate**, **Links** and **History**.
-  Edit shows the full text, permanent reference, branch progress, archive review,
+  Edit shows the full text, permanent link, branch progress, archive review,
   rules and questions. Links shows external references and related nodes. Set the
   status on the card: Planned, In progress, or Done. A completed child does not
   complete its parent. See [interaction research](node-interactions.md).
 - Move and Relate keep the source in the header and start the map there. Browse
-  or search by title, `#number` or reference. Use the path to check the destination.
+  or search by title. Use the path to tell matching titles apart.
   Confirm on the destination card or press Escape to return without saving.
   A move can place the branch at the project root. Relate keeps both parents.
 - Node history opens at the current version. Scroll left for older versions.

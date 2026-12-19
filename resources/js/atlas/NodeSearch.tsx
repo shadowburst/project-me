@@ -7,6 +7,13 @@ import type { Item, Project } from './types';
 export const reference = (project: Project, node: Item) =>
     `${project.key}-${node.number}`;
 
+// Saved changes and pending questions use numbered titles for audit and confirmation.
+export function nodeText(text: string) {
+    return text
+        .replace(/^Renamed #\d+ from “/, 'Renamed “')
+        .replace(/#\d+ (?=“)/g, '');
+}
+
 export type PickAction = 'Move' | 'Relate';
 
 export function destinationHint(
@@ -121,7 +128,7 @@ export function NodeSearch({
                 aria-expanded={!!term}
                 aria-autocomplete="list"
                 aria-activedescendant={active && `${list}-${active.id}`}
-                placeholder="Search by title or #number"
+                placeholder="Search by title"
                 autoComplete="off"
                 value={query}
                 onChange={(e) => {
@@ -171,16 +178,14 @@ export function NodeSearch({
                             onClick={() => select(node.id)}
                         >
                             <span>{node.title}</span>
-                            <small>
-                                {reference(project, node)} · {path(node)}
-                            </small>
+                            <small>{path(node)}</small>
                         </li>
                     ))}
                 </ul>
                 {(!matches.length || results.length < matches.length) && (
                     <small role="status">
                         {matches.length
-                            ? `First ${results.length} of ${matches.length}. Refine your search or enter a node number.`
+                            ? `First ${results.length} of ${matches.length}. Refine your search.`
                             : 'No matching nodes.'}
                     </small>
                 )}
@@ -216,9 +221,7 @@ export function NodeField({
                 onClick={() => setSearch(!search)}
             >
                 <span>{label}</span>
-                <strong>
-                    {node ? `#${node.number} · ${node.title}` : root}
-                </strong>
+                <strong>{node?.title ?? root}</strong>
                 {search ? <X size={15} /> : <Search size={15} />}
             </button>
             {search && (

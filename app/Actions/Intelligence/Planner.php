@@ -26,7 +26,7 @@ final class Planner implements Agent, HasProviderOptions, HasStructuredOutput
 
     Return:
     - name: for mode new_project, a short project name (2 to 5 words) from the brief. Otherwise an empty string.
-    - reply: a short answer to the person, in the language of their message (1 to 3 sentences). Say what you propose. Answer questions about the project only from the given data, and say when the data does not tell.
+    - reply: a short answer to the person, in the language of their message (1 to 3 sentences). Say what you propose. In replies and questions, refer to nodes by title, never by ID or number. Answer questions about the project only from the given data, and say when the data does not tell.
     - operations: the changes to propose.
 
     Rules for operations:
