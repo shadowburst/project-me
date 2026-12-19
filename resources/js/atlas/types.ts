@@ -14,7 +14,6 @@ export type Item = {
     id: number;
     number: number;
     parent_id: number | null;
-    kind: 'concept' | 'task';
     title: string;
     description: string;
     status: Status;

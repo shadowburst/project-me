@@ -532,7 +532,7 @@
         mask-image: var(--depart-hole, none);
         transform-origin: var(--depart-origin, center);
         transform: var(--depart-transform, none);
-        animation: depart 0.42s both;
+        animation: depart 0.24s linear both;
         mix-blend-mode: normal;
     }
     ::view-transition-old(map-panel):only-child {
@@ -557,9 +557,6 @@
     }
 }
 @keyframes depart {
-    12% {
-        opacity: 1;
-    }
     to {
         opacity: 0;
     }
@@ -629,7 +626,7 @@
     padding-top: 11px;
     margin-bottom: 6px;
 }
-:is(.panel, .item-body) :is(button, a) {
+.panel :is(button, a) {
     text-align: left;
     min-height: 33px;
     font-size: 13px;
@@ -738,7 +735,7 @@
     .atlas-ui :is(input, textarea, select) {
         font-size: 16px;
     }
-    :is(.panel, .item-body) :is(button, a) {
+    .panel :is(button, a) {
         min-height: 40px;
     }
     .notice {
@@ -749,11 +746,6 @@
     }
     .atlas-ui .receipt button {
         padding-inline: 6px;
-    }
-}
-@media (max-width: 899px) and (max-height: 780px) {
-    .workspace:has(.focus-card.expanded) .notice {
-        bottom: max(8px, env(safe-area-inset-bottom));
     }
 }
 @media (max-width: 860px) {

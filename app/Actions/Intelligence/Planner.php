@@ -22,7 +22,7 @@ final class Planner implements Agent, HasProviderOptions, HasStructuredOutput
     private const INSTRUCTIONS = <<<'TEXT'
     You plan changes to a shared project map. The input is JSON with the current project and one message from a team member.
 
-    The map is one tree of items. Any item can sit at the top level (parent_id null) or under any other item, and any item can hold children. related_ids are cross-links, not dependencies. Rules are confirmed team decisions with a project scope (item_id null) or a branch scope (item_id).
+    Each item is a node in one tree. Nodes can describe goals, behavior, or how the project works. Any node can sit at the top level (parent_id null) or under another node, and any node can hold children. related_ids are cross-links, not dependencies. Rules are confirmed team decisions with a project scope (item_id null) or a branch scope (item_id).
 
     Return:
     - name: for mode new_project, a short project name (2 to 5 words) from the brief. Otherwise an empty string.
@@ -59,9 +59,9 @@ final class Planner implements Agent, HasProviderOptions, HasStructuredOutput
         return (string) config('atlas.planner.provider', 'openai');
     }
 
-    public function model(): string
+    public function model(): ?string
     {
-        return (string) config('atlas.planner.model');
+        return config('atlas.planner.model') ?: null;
     }
 
     public function timeout(): int

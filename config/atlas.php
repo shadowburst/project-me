@@ -7,14 +7,13 @@ return [
     | Planner (OpenAI through laravel/ai)
     |--------------------------------------------------------------------------
     |
-    | Credentials come from config/ai.php (ai.providers.openai). Only the
-    | provider name, model and budget are set here.
+    | Credentials and the default model come from Laravel AI's OpenAI provider.
     |
     */
 
     'planner' => [
         'provider' => 'openai',
-        'model' => env('OPENAI_MODEL', 'gpt-5-mini'),
+        'model' => env('OPENAI_MODEL'),
         // Set OPENAI_REASONING_EFFORT to an empty value for models without reasoning.
         'reasoning_effort' => env('OPENAI_REASONING_EFFORT', 'low'),
         'max_output_tokens' => (int) env('OPENAI_MAX_OUTPUT_TOKENS', 6000),
@@ -23,18 +22,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Checker (TypeSafe Jev through laravel/ai classification)
+    | Checker (OpenAI Decisions through laravel/ai classification)
     |--------------------------------------------------------------------------
     |
-    | Credentials come from config/ai.php (ai.providers.typesafe).
+    | Uses the same OpenAI API key as the planner.
     |
     */
 
     'checker' => [
-        'provider' => 'typesafe',
-        'model' => env('TYPESAFE_MODEL', 'jev-latest'),
+        'provider' => 'openai',
         'timeout' => 20,
-        // Questions per System One request. Larger batches are split.
+        // Questions per Decisions request. Larger batches are split.
         'max_questions' => 150,
         'thresholds' => [
             // Hold a change when P(it goes against a rule) reaches this value.

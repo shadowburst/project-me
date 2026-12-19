@@ -50,7 +50,7 @@ expect()->extend('toBeOne', function () {
 */
 
 /** @param array<string, float|string> $overrides */
-function fakeJev(array $overrides = []): void
+function fakeChangeChecks(array $overrides = []): void
 {
     Classification::fake(function (ClassificationPrompt $prompt) use ($overrides): array {
         $answers = [];

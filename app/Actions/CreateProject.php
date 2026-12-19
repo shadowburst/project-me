@@ -36,18 +36,18 @@ class CreateProject
     {
         // Title => [description, [child title => child description]]. Titles stay stable for existing links.
         $branches = [
-            'Living atlas' => ['One shared map of the project. Each item can hold more detail underneath it.', [
-                'Zoom into detail' => 'Open any item to see its description, rules, references and the items under it.',
-                'Find related ideas' => 'Related items stay linked across branches, so connected work is one step away.',
-                'Test keyboard navigation' => 'Move through the map, select items and zoom with the keyboard alone.',
+            'Living atlas' => ['One shared map of the project. Each node can hold more detail underneath it.', [
+                'Zoom into detail' => 'Select a node to see its description, rules, references and branches.',
+                'Find related ideas' => 'Related nodes stay linked across branches, so connected work is one step away.',
+                'Test keyboard navigation' => 'Move through the map, select nodes and zoom with the keyboard alone.',
             ]],
             'AI conversations' => ['Describe a change in plain words. The map updates, and anything unclear becomes a question.', [
                 'Project briefs' => 'A short brief becomes a first map that only holds the ideas the brief names.',
                 'Follow-up questions' => 'Unclear or risky requests wait as open questions that anyone on the team can answer.',
-                'Check duplicate ideas' => 'A new item that repeats an existing one waits for a teammate to confirm it.',
+                'Check duplicate ideas' => 'A new node that repeats an existing one waits for a teammate to confirm it.',
             ]],
             'Decisions' => ['Rules the team agrees on. They apply to the whole project or to one branch.', [
-                'Branch rules' => 'A rule on an item covers that item and everything under it.',
+                'Branch rules' => 'A rule on a node covers that node and everything under it.',
                 'Resolve conflicts' => 'A change that goes against a rule waits until the team revises it or replaces the rule.',
                 'Confirm a rule' => 'Each new rule needs one more confirmation before it applies.',
             ]],
@@ -61,21 +61,21 @@ class CreateProject
                 'Safe undo' => 'Undo reverses a change only when no later work depends on it.',
                 'Review a replacement' => 'History shows each replaced rule next to the rule that replaced it.',
             ]],
-            'Connected work' => ['References to work that lives in other tools, attached to the items they belong to.', [
-                'GitHub pull requests' => 'Attach a pull request to the item it delivers.',
+            'Connected work' => ['References to work that lives in other tools, attached to the nodes they belong to.', [
+                'GitHub pull requests' => 'Attach a pull request to the node it delivers.',
                 'OneDrive documents' => 'Keep specs and designs next to the ideas they describe.',
-                'Attach a reference' => 'Add any HTTPS link with a short label to an item.',
+                'Attach a reference' => 'Add any HTTPS link with a short label to a node.',
             ]],
         ];
         $operations = [];
         foreach ($branches as $title => [$description, $children]) {
             $parent = -count($operations) - 1;
-            $operations[] = ['action' => 'add', 'title' => $title, 'kind' => 'concept', 'description' => $description, 'temp_id' => $parent, 'parent_id' => null];
-            foreach (array_keys($children) as $index => $child) {
-                $operations[] = ['action' => 'add', 'title' => $child, 'kind' => $index === 2 ? 'task' : 'concept', 'description' => $children[$child], 'parent_id' => $parent];
+            $operations[] = ['action' => 'add', 'title' => $title, 'description' => $description, 'temp_id' => $parent, 'parent_id' => null];
+            foreach ($children as $child => $detail) {
+                $operations[] = ['action' => 'add', 'title' => $child, 'description' => $detail, 'parent_id' => $parent];
             }
         }
 
-        return ['name' => 'Project Me', 'reply' => 'Created the Project Me example. Open any item to see more.', 'operations' => $operations];
+        return ['name' => 'Project Me', 'reply' => 'Created the Project Me example. Select a node to explore it.', 'operations' => $operations];
     }
 }

@@ -27,6 +27,13 @@ import {
 import { flushSync } from 'react-dom';
 import { post, useProjectUpdates } from '../atlas/client';
 import { Textarea } from '../atlas/Fields';
+import {
+    destinationHint,
+    destinations,
+    NodeSearch,
+    type PickAction,
+} from '../atlas/NodeSearch';
+import Versions from '../atlas/Versions';
 import Panel, { ItemDetails } from '../atlas/Panel';
 import type { View } from '../atlas/Panel';
 import { palettes, type Palette } from '../atlas/types';
@@ -42,6 +49,11 @@ import Welcome, { Brand } from '../atlas/Welcome';
 import '../atlas/shell.css';
 
 const AtlasMap = lazy(() => import('../atlas/AtlasMap'));
+const openingMap = (
+    <span className="sr-only" role="status">
+        Opening map…
+    </span>
+);
 type Result = { project: Project; receipt: Receipt };
 type Reveal = { ids: number[]; animate: boolean };
 
@@ -123,11 +135,18 @@ export default function Atlas({
     login_error,
 }: AtlasProps) {
     const [project, setProject] = useState(initial);
+    // The server's renderToString cannot wait for the lazy map module.
+    const [mounted, setMounted] = useState(false);
+    useEffect(() => setMounted(true), []);
     const [palette, setPalette] = useState<Palette>(user?.palette ?? 'chalk');
     const [savingPalette, setSavingPalette] = useState(false);
     const [paletteError, setPaletteError] = useState('');
     const [selected, setSelected] = useState(focus);
     const [view, setView] = useState<View>(null);
+    const [pick, setPick] = useState<{
+        action: PickAction;
+        target: number | null;
+    } | null>(null);
     const [reveal, setReveal] = useState<Reveal | null>(
         focus ? { ids: [focus], animate: false } : null,
     );
@@ -141,6 +160,12 @@ export default function Atlas({
     const [updated, setUpdated] = useState('');
     const input = useRef<HTMLTextAreaElement>(null);
     const item = project?.items.find((i) => i.id === selected);
+    const target = pick ? pick.target : selected;
+    const focused = project?.items.find((i) => i.id === target);
+    const allowed =
+        pick && project && item
+            ? destinations(project, item, pick.action)
+            : null;
     const base = project ? `/projects/${project.id}` : '/';
     const [list, setList] = useState(projects);
     const questions = project?.questions.length ?? 0;
@@ -186,7 +211,8 @@ export default function Atlas({
         const number = new URLSearchParams(location.search).get('item');
         const target = project.items.find((i) => String(i.number) === number);
         if (number && !target) history.replaceState({ atlas: base }, '', base);
-        select(target?.id ?? null);
+        if (pick) focusItem(target?.id ?? null);
+        else select(target?.id ?? null);
     });
     useEffect(() => {
         window.addEventListener('atlas:restore', restore);
@@ -195,6 +221,7 @@ export default function Atlas({
     useProjectUpdates(project, (next) => {
         setProject(next);
         setReply(null);
+        setPick(null);
         if (!next.history.some((h) => h.exchange_id === exchange))
             setExchange(null);
         setUpdated('Map updated by another editor');
@@ -227,6 +254,7 @@ export default function Atlas({
     }
 
     function focusItem(id: number | null) {
+        setPick(null);
         setSelected(id);
         setView(null);
         setQuestion(null);
@@ -240,9 +268,9 @@ export default function Atlas({
             change();
             return;
         }
-        const out = id === null || item?.parent_id === id;
+        const out = id === null || focused?.parent_id === id;
         const label =
-            id !== selected &&
+            id !== target &&
             document.querySelector<HTMLElement>(
                 out ? '.lens.center .lens-label' : `[data-branch="${id}"]`,
             );
@@ -264,7 +292,7 @@ export default function Atlas({
             if (!title || !fontSize) return;
             const next = document.querySelector<HTMLElement>(
                 out
-                    ? `[data-branch="${selected}"] .lens-title`
+                    ? `[data-branch="${target}"] .lens-title`
                     : '.lens.center .lens-title',
             );
             if (!next) return;
@@ -286,7 +314,7 @@ export default function Atlas({
                     },
                     { transform: 'none' },
                 ],
-                { duration: 390, easing: 'cubic-bezier(.27,.01,.18,1)' },
+                { duration: 245, easing: 'cubic-bezier(.27,.01,.18,1)' },
             );
         });
         // A faster navigation can replace the animation before its first frame.
@@ -294,9 +322,52 @@ export default function Atlas({
             if (error.name !== 'AbortError') throw error;
         });
     }
-    function select(id: number | null) {
+    function select(id: number | null, scrubbing = false) {
         setReply(null);
-        transition(id, () => focusItem(id));
+        const change = () => {
+            if (pick) setPick({ ...pick, target: id });
+            else focusItem(id);
+        };
+        if (scrubbing) change();
+        else transition(id, change);
+    }
+    function openAction(name: View | PickAction) {
+        setReply(null);
+        if (name === 'Move' || name === 'Relate') {
+            setView(null);
+            setReveal(null);
+            setPick({ action: name, target: selected });
+        } else setView(name);
+    }
+    function closeAction() {
+        const name = pick?.action ?? view;
+        setPick(null);
+        // A successful save can open Questions before this form closes.
+        setView((current) => (current === view ? null : current));
+        requestAnimationFrame(() =>
+            document
+                .querySelector<HTMLElement>(
+                    `.node-actions [data-action="${name}"]`,
+                )
+                ?.focus({ preventScroll: true }),
+        );
+    }
+    async function confirmTarget() {
+        if (!pick || !item || !allowed?.(target)) return;
+        const ok =
+            pick.action === 'Move'
+                ? await act({
+                      action: 'move',
+                      item_id: item.id,
+                      parent_id: target,
+                  })
+                : target !== null &&
+                  (await act({
+                      action: 'relate',
+                      item_id: item.id,
+                      related_id: target,
+                  }));
+        if (ok) closeAction();
     }
     function startOver() {
         setReply(null);
@@ -481,155 +552,235 @@ export default function Atlas({
         );
 
     return (
-        <main className="atlas workspace" data-palette={palette}>
+        <main
+            className="atlas workspace"
+            data-palette={palette}
+            onKeyDownCapture={(e) => {
+                if (
+                    e.key !== 'Escape' ||
+                    e.nativeEvent.isComposing ||
+                    (!pick && !view) ||
+                    (e.target as Element).closest('dialog, [popover], select')
+                )
+                    return;
+                e.preventDefault();
+                closeAction();
+            }}
+        >
             <Head
                 title={item ? `${item.title} · ${project.name}` : project.name}
             />
-            <Suspense
-                fallback={
-                    <span className="sr-only" role="status">
-                        Opening map…
-                    </span>
-                }
-            >
-                <AtlasMap
-                    project={project}
-                    expanded={view === 'Item'}
-                    details={
-                        item && (
-                            <ItemDetails
-                                {...{ item, project, busy, act, answer }}
-                                expanded={view === 'Item'}
-                                toggle={() => {
-                                    setReply(null);
-                                    setView(view === 'Item' ? null : 'Item');
-                                }}
-                                visit={select}
-                            />
-                        )
-                    }
-                    selected={selected}
-                    onSelect={select}
-                    reveal={reveal}
-                />
+            <Suspense fallback={openingMap}>
+                {mounted ? (
+                    <AtlasMap
+                        project={project}
+                        picking={!!pick}
+                        details={
+                            pick && item ? (
+                                <div className="item-details destination atlas-ui">
+                                    {allowed?.(target) ? (
+                                        <button
+                                            className="solid"
+                                            disabled={busy}
+                                            onClick={confirmTarget}
+                                        >
+                                            <Check size={16} />{' '}
+                                            {pick.action === 'Move'
+                                                ? 'Move here'
+                                                : 'Relate to this node'}
+                                        </button>
+                                    ) : (
+                                        <p>
+                                            {destinationHint(
+                                                pick.action,
+                                                item,
+                                                target,
+                                            )}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                item && (
+                                    <ItemDetails
+                                        {...{ item, busy, act, view }}
+                                        open={openAction}
+                                    />
+                                )
+                            )
+                        }
+                        selected={target}
+                        onSelect={select}
+                        reveal={reveal}
+                    />
+                ) : (
+                    openingMap
+                )}
             </Suspense>
             <div className="atlas-ui chrome">
                 <header>
-                    <Brand />
-                    {switcher}
-                    <nav>
-                        <button
-                            aria-label="Add item"
-                            title="Add item"
-                            aria-pressed={view === 'Add item'}
-                            onClick={() =>
-                                setView(view === 'Add item' ? null : 'Add item')
-                            }
-                        >
-                            <Plus size={18} />
-                            <span>Add</span>
-                        </button>
-                        <button
-                            aria-label={`Questions and rules, ${questions} open`}
-                            title="Questions and rules"
-                            aria-pressed={view === 'Questions'}
-                            onClick={() =>
-                                setView(
-                                    view === 'Questions' ? null : 'Questions',
-                                )
-                            }
-                        >
-                            <CircleHelp size={18} />
-                            <span>Questions</span>
-                            {questions > 0 && <b>{questions}</b>}
-                        </button>
-                        <button
-                            aria-label="History"
-                            title="History"
-                            aria-pressed={view === 'History'}
-                            onClick={() =>
-                                setView(view === 'History' ? null : 'History')
-                            }
-                        >
-                            <History size={18} />
-                            <span>History</span>
-                        </button>
-                        <button
-                            aria-label="Team"
-                            title="Team"
-                            aria-pressed={view === 'Team'}
-                            onClick={() =>
-                                setView(view === 'Team' ? null : 'Team')
-                            }
-                        >
-                            <Users size={18} />
-                            <span>Team</span>
-                        </button>
-                    </nav>
-                    {account}
+                    {pick && item ? (
+                        <div className="pick-bar">
+                            <strong>{pick.action}</strong>
+                            <span title={item.title}>
+                                #{item.number} · {item.title}
+                            </span>
+                            <button onClick={closeAction}>
+                                <X size={16} />
+                                Cancel
+                            </button>
+                        </div>
+                    ) : (
+                        <>
+                            <Brand />
+                            {switcher}
+                            <nav>
+                                <button
+                                    aria-label="Add node"
+                                    title="Add node"
+                                    aria-pressed={view === 'Add node'}
+                                    onClick={() =>
+                                        setView(
+                                            view === 'Add node'
+                                                ? null
+                                                : 'Add node',
+                                        )
+                                    }
+                                >
+                                    <Plus size={18} />
+                                    <span>Add</span>
+                                </button>
+                                <button
+                                    aria-label={`Questions and rules, ${questions} open`}
+                                    title="Questions and rules"
+                                    aria-pressed={view === 'Questions'}
+                                    onClick={() =>
+                                        setView(
+                                            view === 'Questions'
+                                                ? null
+                                                : 'Questions',
+                                        )
+                                    }
+                                >
+                                    <CircleHelp size={18} />
+                                    <span>Questions</span>
+                                    {questions > 0 && <b>{questions}</b>}
+                                </button>
+                                <button
+                                    aria-label="History"
+                                    title="History"
+                                    aria-pressed={view === 'History'}
+                                    onClick={() =>
+                                        setView(
+                                            view === 'History'
+                                                ? null
+                                                : 'History',
+                                        )
+                                    }
+                                >
+                                    <History size={18} />
+                                    <span>History</span>
+                                </button>
+                                <button
+                                    aria-label="Team"
+                                    title="Team"
+                                    aria-pressed={view === 'Team'}
+                                    onClick={() =>
+                                        setView(view === 'Team' ? null : 'Team')
+                                    }
+                                >
+                                    <Users size={18} />
+                                    <span>Team</span>
+                                </button>
+                            </nav>
+                            {account}
+                        </>
+                    )}
                 </header>
-                <section className="composer" aria-label="Project chat">
-                    <form
-                        onSubmit={async (e) => {
-                            e.preventDefault();
-                            if (!message.trim()) return;
-                            if (
-                                await run(async () =>
-                                    receive(
-                                        await post<Result>(`${base}/chat`, {
-                                            version: project.version,
-                                            message: message.trim(),
-                                            item_id: item?.id,
-                                            exchange_id:
-                                                question?.exchange_id ??
-                                                exchange ??
-                                                undefined,
-                                            question_id: question?.id,
-                                        }),
-                                    ),
-                                )
-                            )
-                                setMessage('');
-                        }}
-                    >
-                        <MessageCircle size={19} />
-                        <Textarea
-                            aria-label="Message"
-                            ref={input}
-                            rows={1}
-                            placeholder={
-                                question
-                                    ? 'Answer the question…'
-                                    : 'Ask or change anything…'
-                            }
-                            readOnly={busy}
-                            value={message}
-                            onChange={(e) => setMessage(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (
-                                    e.key === 'Enter' &&
-                                    !e.shiftKey &&
-                                    !e.nativeEvent.isComposing
-                                ) {
-                                    e.preventDefault();
-                                    e.currentTarget.form?.requestSubmit();
-                                }
+                <section
+                    className="composer"
+                    aria-label={pick ? 'Choose destination' : 'Project chat'}
+                >
+                    {pick && allowed ? (
+                        <NodeSearch
+                            project={project}
+                            allowed={allowed}
+                            choose={(id) => {
+                                select(id);
+                                document
+                                    .querySelector<HTMLElement>('.map-scene')
+                                    ?.focus({ preventScroll: true });
                             }}
                         />
-                        <button
-                            className="solid"
-                            disabled={busy || !message.trim()}
-                            aria-label="Send"
+                    ) : (
+                        <form
+                            onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (!message.trim()) return;
+                                if (
+                                    await run(async () =>
+                                        receive(
+                                            await post<Result>(`${base}/chat`, {
+                                                version: project.version,
+                                                message: message.trim(),
+                                                item_id: item?.id,
+                                                exchange_id:
+                                                    question?.exchange_id ??
+                                                    exchange ??
+                                                    undefined,
+                                                question_id: question?.id,
+                                            }),
+                                        ),
+                                    )
+                                )
+                                    setMessage('');
+                            }}
                         >
-                            {busy ? (
-                                <LoaderCircle size={19} className="working" />
-                            ) : (
-                                <ArrowUp size={19} />
-                            )}
-                        </button>
-                    </form>
-                    <FocusPath project={project} item={item} select={select} />
-                    {question && (
+                            <MessageCircle size={19} />
+                            <Textarea
+                                aria-label="Message"
+                                ref={input}
+                                rows={1}
+                                placeholder={
+                                    question
+                                        ? 'Answer the question…'
+                                        : 'Ask or change anything…'
+                                }
+                                readOnly={busy}
+                                value={message}
+                                onChange={(e) => setMessage(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (
+                                        e.key === 'Enter' &&
+                                        !e.shiftKey &&
+                                        !e.nativeEvent.isComposing
+                                    ) {
+                                        e.preventDefault();
+                                        e.currentTarget.form?.requestSubmit();
+                                    }
+                                }}
+                            />
+                            <button
+                                className="solid"
+                                disabled={busy || !message.trim()}
+                                aria-label="Send"
+                            >
+                                {busy ? (
+                                    <LoaderCircle
+                                        size={19}
+                                        className="working"
+                                    />
+                                ) : (
+                                    <ArrowUp size={19} />
+                                )}
+                            </button>
+                        </form>
+                    )}
+                    <FocusPath
+                        project={project}
+                        item={focused}
+                        select={select}
+                    />
+                    {!pick && question && (
                         <button
                             className="chip"
                             title="Clear question"
@@ -645,7 +796,14 @@ export default function Atlas({
                         </span>
                     )}
                 </section>
-                {view && view !== 'Item' && (
+                {view === 'Versions' && item && (
+                    <Versions
+                        project={project}
+                        item={item}
+                        close={closeAction}
+                    />
+                )}
+                {view && view !== 'Versions' && (
                     <Panel
                         key={view}
                         {...{
@@ -668,7 +826,7 @@ export default function Atlas({
                             )
                         }
                         visit={select}
-                        close={() => transition(selected, () => setView(null))}
+                        close={closeAction}
                     />
                 )}
                 {reply && !error && !updated && (

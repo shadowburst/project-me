@@ -2,22 +2,21 @@ import {
     Archive,
     ArrowUpRight,
     ArrowUpDown,
-    ChevronLeft,
     ChevronRight,
     History,
     Link2,
-    Maximize2,
     MessageSquareText,
-    Minimize2,
+    Network,
     Pencil,
     Plus,
     RotateCcw,
     Search,
     X,
 } from 'lucide-react';
-import { type MouseEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input, Select, Textarea } from './Fields';
+import { NodeField, reference, type PickAction } from './NodeSearch';
 import './panel.css';
 import type {
     HistoryEntry,
@@ -29,11 +28,13 @@ import type {
 } from './types';
 
 export type View =
-    | 'Item'
+    | 'Edit node'
+    | 'Links'
+    | 'Versions'
     | 'Questions'
     | 'History'
     | 'Team'
-    | 'Add item'
+    | 'Add node'
     | null;
 type Props = {
     view: View;
@@ -48,225 +49,329 @@ type Props = {
     close: () => void;
 };
 
-const statuses = {
+export const statuses = {
     planned: 'Planned',
     in_progress: 'In progress',
     done: 'Done',
 };
-const reference = (project: Project, item: Item) =>
-    `${project.key}-${item.number}`;
 
-function Editor({
+const actions = [
+    ['Edit', Pencil, 'Edit node'],
+    ['Move', ArrowUpDown, 'Move'],
+    ['Relate', Network, 'Relate'],
+    ['Links', Link2, 'Links'],
+    ['History', History, 'Versions'],
+] as const;
+
+export function ItemDetails({
+    item,
+    busy,
+    act,
+    open,
+    view,
+}: Pick<Props, 'busy' | 'act' | 'view'> & {
+    item: Item;
+    open: (name: View | PickAction) => void;
+}) {
+    return (
+        <div className="item-details">
+            {item.description && (
+                <p className="lens-description">{item.description}</p>
+            )}
+            <fieldset className="statuses" aria-label="Status" disabled={busy}>
+                {(Object.keys(statuses) as Item['status'][]).map((status) => (
+                    <button
+                        key={status}
+                        aria-pressed={status === item.status}
+                        onClick={() =>
+                            status !== item.status &&
+                            act({ action: 'status', item_id: item.id, status })
+                        }
+                    >
+                        <span className={`dot ${status}`} />
+                        {statuses[status]}
+                    </button>
+                ))}
+            </fieldset>
+            <fieldset
+                className="node-actions"
+                aria-label="Node actions"
+                disabled={busy}
+            >
+                {actions.map(([label, Icon, name]) => (
+                    <button
+                        key={name}
+                        data-action={name}
+                        aria-label={
+                            name === 'Versions' ? 'Node history' : label
+                        }
+                        aria-pressed={view === name}
+                        onClick={() => open(view === name ? null : name)}
+                    >
+                        <Icon />
+                        {label}
+                    </button>
+                ))}
+            </fieldset>
+        </div>
+    );
+}
+
+function NodeEditor({ project, item, act, close, view }: Props) {
+    const node = view === 'Edit node' ? item : undefined;
+    const [original] = useState(node);
+    const [parent, setParent] = useState(item?.id ?? null);
+    const stale =
+        node &&
+        (node.title !== original?.title ||
+            node.description !== original?.description);
+    const children = project.items.filter((i) => i.parent_id === node?.id);
+    return (
+        <>
+            {node && (
+                <div className="row between node-meta">
+                    <a
+                        href={`/projects/${project.id}?item=${node.number}`}
+                        title="Permanent link to this node"
+                    >
+                        {reference(project, node)}
+                        <ArrowUpRight size={14} />
+                    </a>
+                    {!!children.length && (
+                        <small>
+                            {
+                                children.filter(
+                                    (child) => child.status === 'done',
+                                ).length
+                            }
+                            /{children.length} branches done
+                        </small>
+                    )}
+                </div>
+            )}
+            <form
+                className="editor node-editor"
+                onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (stale) return;
+                    const fields = new FormData(e.currentTarget);
+                    const title = (fields.get('title') as string).trim();
+                    const description = (
+                        fields.get('description') as string
+                    ).trim();
+                    const saved = await act(
+                        node
+                            ? {
+                                  action: 'edit',
+                                  item_id: node.id,
+                                  title,
+                                  description,
+                              }
+                            : {
+                                  action: 'add',
+                                  title,
+                                  description,
+                                  parent_id: parent,
+                              },
+                    );
+                    if (saved) close();
+                }}
+            >
+                {!node && (
+                    <NodeField
+                        project={project}
+                        label="Parent"
+                        root="Project root"
+                        value={parent}
+                        change={setParent}
+                    />
+                )}
+                <label>
+                    Title
+                    <Input
+                        name="title"
+                        required
+                        maxLength={180}
+                        defaultValue={node?.title}
+                        placeholder="Name this node"
+                    />
+                </label>
+                <label>
+                    Description
+                    <Textarea
+                        name="description"
+                        rows={5}
+                        maxLength={5000}
+                        defaultValue={node?.description}
+                        placeholder="What should this do, and how?"
+                    />
+                </label>
+                {stale && (
+                    <p role="alert">
+                        This node changed. Reopen the editor to review the
+                        latest version.
+                    </p>
+                )}
+                <div className="row">
+                    <Button type="submit" className="solid" disabled={!!stale}>
+                        {node ? 'Save' : 'Add node'}
+                    </Button>
+                    <button type="button" onClick={close}>
+                        Cancel
+                    </button>
+                    {node && (
+                        <button
+                            className="danger"
+                            type="button"
+                            onClick={() =>
+                                act({ action: 'archive', item_id: node.id })
+                            }
+                        >
+                            <Archive size={15} /> Review archive
+                        </button>
+                    )}
+                </div>
+            </form>
+        </>
+    );
+}
+
+function Links({
+    item,
+    project,
+    act,
+    visit,
+}: Pick<Props, 'project' | 'act' | 'visit'> & { item: Item }) {
+    const related = new Set(item.related_ids);
+    return (
+        <>
+            <strong>{item.title}</strong>
+            <form
+                className="editor"
+                onSubmit={async (e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const fields = new FormData(form);
+                    if (
+                        await act({
+                            action: 'link',
+                            item_id: item.id,
+                            label: (fields.get('label') as string).trim(),
+                            url: (fields.get('url') as string).trim(),
+                        })
+                    )
+                        form.reset();
+                }}
+            >
+                <label>
+                    HTTPS address
+                    <Input
+                        name="url"
+                        required
+                        type="url"
+                        pattern="https://.+"
+                        maxLength={8192}
+                        placeholder="https://"
+                    />
+                </label>
+                <label>
+                    Label
+                    <Input
+                        name="label"
+                        required
+                        maxLength={255}
+                        placeholder="Design notes"
+                    />
+                </label>
+                <Button type="submit" className="solid">
+                    <Link2 />
+                    Add link
+                </Button>
+            </form>
+            {item.links.map((link) => (
+                <a
+                    className="jump"
+                    key={link.url}
+                    href={link.url}
+                    title={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    {link.label || link.url}
+                    <ArrowUpRight size={15} />
+                </a>
+            ))}
+            {!!related.size && <h3>Related nodes</h3>}
+            {project.items
+                .filter((i) => related.has(i.id))
+                .map((i) => (
+                    <button
+                        type="button"
+                        className="jump"
+                        key={i.id}
+                        onClick={() => visit(i.id)}
+                    >
+                        <span className={`dot ${i.status}`} />
+                        {i.title}
+                        <ChevronRight size={15} />
+                    </button>
+                ))}
+        </>
+    );
+}
+
+function RuleEditor({
     project,
     item,
     act,
     close,
-    mode,
-}: Pick<Props, 'project' | 'item' | 'act' | 'close'> & { mode: string }) {
-    const [original] = useState(item);
-    const [scope, setScope] = useState(item?.id ?? '');
-    const [rule, setRule] = useState('');
-    const rules = project.decisions.filter(
-        (d) => d.item_id === (Number(scope) || null),
-    );
-    const edit = mode === 'Edit';
-    const stale =
-        edit &&
-        (original?.title !== item?.title ||
-            original?.description !== item?.description);
-    const moving = mode === 'Move';
-    const parents = new Map(project.items.map((i) => [i.id, i.parent_id]));
-    const options = project.items.filter((i) => {
-        if (mode === 'Relate')
-            return i.id !== item?.id && !item?.related_ids.includes(i.id);
-        if (moving) {
-            let id: number | null = i.id;
-            while (id !== null) {
-                if (id === item?.id) return false;
-                id = parents.get(id) ?? null;
-            }
-        }
-        return true;
-    });
-
+}: Pick<Props, 'project' | 'item' | 'act' | 'close'>) {
+    const [scope, setScope] = useState(item?.id ?? null);
+    const rules = project.decisions.filter((d) => d.item_id === scope);
     return (
         <form
             className="editor"
             onSubmit={async (e) => {
                 e.preventDefault();
                 const fields = new FormData(e.currentTarget);
-                const read = (name: string) =>
-                    (fields.get(name) as string | null)?.trim() ?? '';
-                const title = read('title'),
-                    description = read('description'),
-                    parent_id = Number(read('parent')) || null;
-                const save = async (op: Operation) => {
-                    if (await act(op)) close();
-                };
-                if (mode === 'Rule') {
-                    await save({
+                if (
+                    await act({
                         action: 'rule',
-                        item_id: Number(scope) || null,
-                        text: read('text'),
-                        decision_id: Number(rule) || null,
-                    });
-                } else if (mode === 'Add') {
-                    await save({
-                        action: 'add',
-                        title,
-                        description,
-                        parent_id,
-                    });
-                } else if (item) {
-                    const item_id = item.id;
-                    if (edit)
-                        await save({
-                            action: 'edit',
-                            item_id,
-                            title,
-                            description,
-                        });
-                    if (moving)
-                        await save({ action: 'move', item_id, parent_id });
-                    if (mode === 'Reference')
-                        await save({
-                            action: 'link',
-                            item_id,
-                            label: read('label'),
-                            url: read('url'),
-                        });
-                    if (mode === 'Relate')
-                        await save({
-                            action: 'relate',
-                            item_id,
-                            related_id: Number(read('related')),
-                        });
-                }
+                        item_id: scope,
+                        text: (fields.get('text') as string).trim(),
+                        decision_id: Number(fields.get('rule')) || null,
+                    })
+                )
+                    close();
             }}
         >
-            {(mode === 'Add' || edit) && (
-                <>
-                    <label>
-                        Title
-                        <Input
-                            required
-                            name="title"
-                            defaultValue={edit ? item?.title : ''}
-                        />
-                    </label>
-                    <label>
-                        Description
-                        <Textarea
-                            name="description"
-                            rows={3}
-                            defaultValue={edit ? item?.description : ''}
-                        />
-                    </label>
-                </>
-            )}
-            {(mode === 'Add' || moving) && (
+            <NodeField
+                project={project}
+                label="Applies to"
+                root="Whole project"
+                value={scope}
+                change={setScope}
+            />
+            {!!rules.length && (
                 <label>
-                    Parent
-                    <Select
-                        name="parent"
-                        defaultValue={
-                            moving ? (item?.parent_id ?? '') : (item?.id ?? '')
-                        }
-                    >
-                        <option value="">Project root</option>
-                        {options.map((i) => (
-                            <option key={i.id} value={i.id}>
-                                {reference(project, i)} · {i.title}
+                    Change
+                    <Select name="rule" key={scope}>
+                        <option value="">New rule</option>
+                        {rules.map((d) => (
+                            <option value={d.id} key={d.id}>
+                                Replace: {d.text}
                             </option>
                         ))}
                     </Select>
                 </label>
             )}
-            {mode === 'Reference' && (
-                <>
-                    <label>
-                        Label
-                        <Input name="label" required />
-                    </label>
-                    <label>
-                        HTTPS address
-                        <Input
-                            name="url"
-                            type="url"
-                            pattern="https://.+"
-                            placeholder="https://"
-                            required
-                        />
-                    </label>
-                </>
-            )}
-            {mode === 'Relate' && (
-                <label>
-                    Related item
-                    <Select name="related" required>
-                        <option value="">Choose an item</option>
-                        {options.map((i) => (
-                            <option key={i.id} value={i.id}>
-                                {reference(project, i)} · {i.title}
-                            </option>
-                        ))}
-                    </Select>
-                </label>
-            )}
-            {mode === 'Rule' && (
-                <>
-                    <label>
-                        Applies to
-                        <Select
-                            value={scope}
-                            onChange={(e) => {
-                                setScope(e.target.value);
-                                setRule('');
-                            }}
-                        >
-                            <option value="">Whole project</option>
-                            {options.map((i) => (
-                                <option key={i.id} value={i.id}>
-                                    {i.title}
-                                </option>
-                            ))}
-                        </Select>
-                    </label>
-                    {rules.length > 0 && (
-                        <label>
-                            Change
-                            <Select
-                                value={rule}
-                                onChange={(e) => setRule(e.target.value)}
-                            >
-                                <option value="">New rule</option>
-                                {rules.map((d) => (
-                                    <option value={d.id} key={d.id}>
-                                        Replace: {d.text}
-                                    </option>
-                                ))}
-                            </Select>
-                        </label>
-                    )}
-                    <label>
-                        Rule
-                        <Textarea required name="text" rows={3} />
-                    </label>
-                </>
-            )}
-            {stale && (
-                <p role="alert">
-                    This item changed. Reopen the editor to review the latest
-                    version.
-                </p>
-            )}
+            <label>
+                Rule
+                <Textarea required name="text" rows={3} maxLength={2000} />
+            </label>
             <div className="row">
-                <Button type="submit" className="solid" disabled={stale}>
-                    {mode === 'Rule'
-                        ? 'Review rule'
-                        : mode === 'Add'
-                          ? 'Add item'
-                          : 'Save'}
+                <Button type="submit" className="solid">
+                    Review rule
                 </Button>
                 <button type="button" onClick={close}>
                     Cancel
@@ -402,10 +507,9 @@ function Discussion({
                 </button>
             </div>
             {writing && (
-                <Editor
+                <RuleEditor
                     {...{ act, project }}
                     item={item}
-                    mode="Rule"
                     close={() => setWriting(false)}
                 />
             )}
@@ -415,237 +519,6 @@ function Discussion({
                     <p>{d.text}</p>
                 </article>
             ))}
-        </>
-    );
-}
-
-type ItemProps = Pick<
-    Props,
-    'project' | 'busy' | 'act' | 'visit' | 'answer'
-> & {
-    item: Item;
-    expanded: boolean;
-    toggle: () => void;
-};
-
-export function ItemDetails(props: ItemProps) {
-    const { item, busy, act, expanded, toggle } = props;
-    const button = useRef<HTMLButtonElement>(null);
-    const label = expanded ? 'Collapse details' : 'Expand details';
-    return (
-        <div
-            className="item-details"
-            onKeyDown={(e) => {
-                if (
-                    e.key === 'Escape' &&
-                    expanded &&
-                    !e.nativeEvent.isComposing
-                ) {
-                    e.preventDefault();
-                    toggle();
-                    button.current?.focus({ preventScroll: true });
-                }
-            }}
-        >
-            <button
-                className="item-expand"
-                ref={button}
-                aria-label={label}
-                title={label}
-                aria-expanded={expanded}
-                aria-controls="item-details"
-                onClick={toggle}
-            >
-                {expanded ? <Minimize2 /> : <Maximize2 />}
-            </button>
-            <div className="item-scroll">
-                {item.description && (
-                    <p className="lens-description">{item.description}</p>
-                )}
-                <fieldset
-                    className="statuses"
-                    aria-label="Status"
-                    disabled={busy}
-                >
-                    {(Object.keys(statuses) as Item['status'][]).map(
-                        (status) => (
-                            <button
-                                key={status}
-                                aria-pressed={status === item.status}
-                                onClick={() =>
-                                    status !== item.status &&
-                                    act({
-                                        action: 'status',
-                                        item_id: item.id,
-                                        status,
-                                    })
-                                }
-                            >
-                                <span className={`dot ${status}`} />
-                                {statuses[status]}
-                            </button>
-                        ),
-                    )}
-                </fieldset>
-                <div id="item-details" className="item-fold" inert={!expanded}>
-                    <div className="atlas-ui">
-                        <fieldset
-                            className="panel-body item-body"
-                            disabled={busy}
-                        >
-                            <ItemActions {...props} />
-                        </fieldset>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function ItemActions(props: ItemProps) {
-    const { item, project, act, visit } = props;
-    const [mode, setMode] = useState('');
-    const heading = useRef<HTMLButtonElement>(null);
-    const trigger = useRef<HTMLButtonElement>(null);
-    useLayoutEffect(() => {
-        if (mode && heading.current) {
-            const back = heading.current;
-            back.focus({ preventScroll: true });
-            back.closest('.item-scroll')?.scrollTo(0, back.offsetTop - 8);
-        } else trigger.current?.focus();
-    }, [mode]);
-    const show = (name: string) => (event: MouseEvent<HTMLButtonElement>) => {
-        trigger.current = event.currentTarget;
-        setMode(name);
-    };
-    const children = project.items.filter((i) => i.parent_id === item.id);
-    const related = project.items.filter((i) =>
-        item.related_ids.includes(i.id),
-    );
-    const action = mode && (
-        <>
-            <div className="item-mode">
-                <button
-                    className="back-to-item"
-                    aria-label="Back to item details"
-                    ref={heading}
-                    onClick={() => setMode('')}
-                >
-                    <ChevronLeft />
-                </button>
-                <h3>
-                    {mode === 'Reference'
-                        ? 'Add link'
-                        : mode === 'Relate'
-                          ? 'Relate item'
-                          : mode}
-                </h3>
-                {mode === 'Edit' && (
-                    <button
-                        className="danger"
-                        aria-label="Review archive"
-                        title="Review archive"
-                        onClick={() =>
-                            act({ action: 'archive', item_id: item.id })
-                        }
-                    >
-                        <Archive />
-                    </button>
-                )}
-            </div>
-            {mode === 'Item history' ? (
-                <Log {...props} scoped />
-            ) : mode === 'Questions & rules' ? (
-                <Discussion {...props} />
-            ) : (
-                <Editor
-                    {...{ act, item, project, mode }}
-                    close={() => setMode('')}
-                />
-            )}
-        </>
-    );
-    const jump = (i: Item) => (
-        <button className="jump" key={i.id} onClick={() => visit(i.id)}>
-            <span className={`dot ${i.status}`} />
-            {i.title}
-            <ChevronRight size={15} />
-        </button>
-    );
-    return (
-        <>
-            {action}
-            <div hidden={!!mode}>
-                <div className="item-path">
-                    <a
-                        className="permalink"
-                        title="Permanent link to this item"
-                        href={`/projects/${project.id}?item=${item.number}`}
-                    >
-                        {reference(project, item)}
-                    </a>
-                    {!!children.length && (
-                        <small>
-                            {children.filter((i) => i.status === 'done').length}
-                            /{children.length} branches done
-                        </small>
-                    )}
-                </div>
-                <div className="row item-actions">
-                    <button onClick={show('Edit')}>
-                        <Pencil size={14} />
-                        Edit
-                    </button>
-                    <button onClick={show('Move')}>
-                        <ArrowUpDown size={14} />
-                        Move
-                    </button>
-                    <button onClick={show('Relate')}>
-                        <Plus />
-                        Relate
-                    </button>
-                    <button onClick={show('Reference')}>
-                        <Link2 />
-                        Add link
-                    </button>
-                </div>
-                {!!related.length && (
-                    <div className="item-list">
-                        <h3>Related</h3>
-                        <div>{related.map(jump)}</div>
-                    </div>
-                )}
-                {!!item.links.length && (
-                    <div className="item-list">
-                        <h3>References</h3>
-                        <div>
-                            {item.links.map((l) => (
-                                <a
-                                    key={l.url}
-                                    className="jump"
-                                    href={l.url}
-                                    title={l.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    {l.label || l.url}
-                                    <ArrowUpRight size={15} />
-                                </a>
-                            ))}
-                        </div>
-                    </div>
-                )}
-                <div className="item-footer">
-                    <button onClick={show('Questions & rules')}>
-                        <MessageSquareText />
-                        Questions & rules
-                    </button>
-                    <button onClick={show('Item history')}>
-                        <History />
-                        Item history
-                    </button>
-                </div>
-            </div>
         </>
     );
 }
@@ -734,7 +607,7 @@ function TimelineEntry({
             </details>
             {affected.length > 1 && (
                 <details className="affected-items">
-                    <summary>Affected items · {affected.length}</summary>
+                    <summary>Affected nodes · {affected.length}</summary>
                     {affected.map((i) => (
                         <button
                             key={i.id}
@@ -780,9 +653,8 @@ function Log({
     item,
     act,
     visit,
-    scoped,
-}: Pick<Props, 'project' | 'item' | 'act' | 'visit'> & { scoped?: boolean }) {
-    const [filter, setFilter] = useState(String(item?.id ?? ''));
+}: Pick<Props, 'project' | 'item' | 'act' | 'visit'>) {
+    const [filter, setFilter] = useState(item?.id ?? null);
     const [actor, setActor] = useState('');
     const [search, setSearch] = useState('');
     const items = new Map(project.items.map((i) => [i.id, i]));
@@ -790,7 +662,7 @@ function Log({
     const entries = project.history.filter(
         (h) =>
             (!actor || h.actor === actor) &&
-            (!filter || h.item_ids.includes(Number(filter))) &&
+            (!filter || h.item_ids.includes(filter)) &&
             (!query ||
                 [
                     h.actor,
@@ -813,56 +685,49 @@ function Log({
     );
     return (
         <>
-            {!scoped && (
-                <div className="history-filters">
-                    <div className="history-search">
-                        <Search size={16} />
-                        <Input
-                            aria-label="Search history"
-                            type="search"
-                            placeholder="Search history"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                        />
-                    </div>
-                    <Select
-                        aria-label="Filter by item"
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                    >
-                        <option value="">All items</option>
-                        {project.items.map((i) => (
-                            <option key={i.id} value={i.id}>
-                                {i.title}
-                            </option>
-                        ))}
-                    </Select>
-                    <Select
-                        aria-label="Filter by editor"
-                        value={actor}
-                        onChange={(e) => setActor(e.target.value)}
-                    >
-                        <option value="">All editors</option>
-                        {[...new Set(project.history.map((h) => h.actor))].map(
-                            (a) => (
-                                <option key={a}>{a}</option>
-                            ),
-                        )}
-                    </Select>
+            <div className="history-filters">
+                <div className="history-search">
+                    <Search size={16} />
+                    <Input
+                        aria-label="Search history"
+                        type="search"
+                        placeholder="Search history"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                    />
                 </div>
-            )}
+                <NodeField
+                    project={project}
+                    value={filter}
+                    change={setFilter}
+                    label="Filter"
+                    root="All nodes"
+                />
+                <Select
+                    aria-label="Filter by editor"
+                    value={actor}
+                    onChange={(e) => setActor(e.target.value)}
+                >
+                    <option value="">All editors</option>
+                    {[...new Set(project.history.map((h) => h.actor))].map(
+                        (a) => (
+                            <option key={a}>{a}</option>
+                        ),
+                    )}
+                </Select>
+            </div>
             <div className="row between history-results">
                 <small role="status">
                     {entries.length
                         ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`
                         : 'No matching changes.'}
                 </small>
-                {!scoped && (search || actor || filter) && (
+                {(search || actor || filter) && (
                     <button
                         onClick={() => {
                             setSearch('');
                             setActor('');
-                            setFilter('');
+                            setFilter(null);
                         }}
                     >
                         Clear filters
@@ -962,8 +827,15 @@ function Team({
 
 export default function Panel(props: Props) {
     const { view, item, busy, close } = props;
+    const panel = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        const el = panel.current;
+        (el?.querySelector('input') ?? el?.querySelector('button'))?.focus({
+            preventScroll: true,
+        });
+    }, [view]);
     return (
-        <aside className="panel" aria-label={view ?? undefined}>
+        <aside className="panel" ref={panel} aria-label={view ?? undefined}>
             <div className="row between">
                 <h2>{view === 'Questions' ? 'Questions & rules' : view}</h2>
                 <button onClick={close} aria-label="Close panel">
@@ -971,7 +843,11 @@ export default function Panel(props: Props) {
                 </button>
             </div>
             <fieldset className="panel-body" key={item?.id} disabled={busy}>
-                {view === 'Add item' && <Editor {...props} mode="Add" />}
+                {(view === 'Add node' || view === 'Edit node') && (
+                    <NodeEditor {...props} />
+                )}
+                {view === 'Edit node' && <Discussion {...props} />}
+                {view === 'Links' && item && <Links {...props} item={item} />}
                 {view === 'Team' && <Team {...props} />}
                 {view === 'History' && <Log {...props} />}
                 {view === 'Questions' && (

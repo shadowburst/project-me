@@ -12,10 +12,11 @@ use Mailpit or the `log` mailer. Run `composer setup`, `pnpm install` and
 `pnpm run build`. Serve the app and start the Reverb worker. Set the public
 Reverb host, port and scheme before building. The server must allow the app host.
 
-Set `OPENAI_API_KEY` for chat and `TYPESAFE_API_KEY` for change checks.
-Optional model overrides are `OPENAI_MODEL` and `TYPESAFE_MODEL`.
+Set `OPENAI_API_KEY` for chat and change checks. The key must allow the OpenAI
+Decisions API. Laravel AI selects the default OpenAI models for chat and change
+checks. Use `OPENAI_MODEL` to override the chat model.
 Without keys, sign in and choose **Explore a Project Me example**. Use the
-outline to select an item. Try status changes, named links, rules and Undo.
+outline to select a node. Try status changes, named links, rules and Undo.
 
 For live frontend updates, start the Vite worker for each checkout in lerd.
 The project uses Vite Plus. The pnpm workspace exposes its Vite package to lerd.
@@ -32,7 +33,6 @@ lerd pest:browser install
 lerd pest:browser doctor
 lerd pest --agent='visit("/")->assertSee("Send sign-in link")->assertNoJavaScriptErrors();'
 lerd test
-node --test resources/js/atlas/mapLayout.test.mjs
 ```
 
 In CI, `pnpm exec playwright install --with-deps chromium` installs Chromium.
@@ -53,17 +53,29 @@ input handling in 1.66. `composer test` runs PHP lint, PHPStan and all Pest suit
   the title above the icon, then the description and status controls. Select the center
   again to pulse the map without changing focus. Use Add to create a branch
   under the selected idea. Large groups have pages. Pinch in or scroll down to
-  go up a level, or select any ancestor in the path under the input. Scrolling
-  inside the expanded card or menus stays local. The map zooms around the selected idea while
+  go up a level. A light scroll moves the map slightly, then it springs back.
+  Keep pushing to move through successive parents. A flick stops at one level.
+  Reverse the scroll to retrace your path, or point at a different branch to
+  enter it. You can also select an ancestor in the path under the input. Scrolling
+  inside a form or menu stays local. The map zooms around the selected idea while
   the other branches fade out or in. Use the arrow keys to navigate, and Home to return.
 - Back and Forward follow the ideas you visited, including jumps between branches.
   Reloading or opening `/projects/{project}?item={number}` restores focus and details.
   Pull an idea to see its connections flex. Release it to let the map settle. This
   gesture does not change the hierarchy. Reduced motion skips the spring effects.
-- Expand the selected card to edit or move the idea, add links, or see its
-  reference, description, history, rules, and open questions. Use the corner button or
-  Escape to collapse it. Set the status on the card: Planned, In progress, or Done.
-  Child completion counts are separate. A completed item does not complete its parent.
+- Select a node to see **Edit**, **Move**, **Relate**, **Links** and **History**.
+  Edit shows the full text, permanent reference, branch progress, archive review,
+  rules and questions. Links shows external references and related nodes. Set the
+  status on the card: Planned, In progress, or Done. A completed child does not
+  complete its parent. See [interaction research](node-interactions.md).
+- Move and Relate keep the source in the header and start the map there. Browse
+  or search by title, `#number` or reference. Use the path to check the destination.
+  Confirm on the destination card or press Escape to return without saving.
+  A move can place the branch at the project root. Relate keeps both parents.
+- Node history opens at the current version. Scroll left for older versions.
+  Use the arrow keys or Older and Newer to compare the text, status, parent,
+  relations and links. Each card names the editor, time and changed fields.
+  The project History panel holds the searchable activity log and Undo.
 - Keep the input above the map with visible, removable focus. Keep one row for
   the path, including the project root, so navigation does not shift the map.
   Show the reply in a bottom-center toast with Show, Undo or History as applicable.
@@ -78,11 +90,11 @@ input handling in 1.66. `composer test` runs PHP lint, PHPStan and all Pest suit
 
 Laravel actions take an actor and structured data. The browser, chat, and future CLI,
 MCP tools and integrations use the same operations. A view chooses which facts to
-show. Every item can have one parent and any number of children. The internal `kind`
-does not limit placement. Cross-links are not dependencies. Future Kanban ordering and Gantt
+show. Every item represents one node, from the project goal to a specific detail.
+Each node can have one parent and any number of children. Cross-links are not dependencies. Future Kanban ordering and Gantt
 dates do not change the hierarchy. No board, schedule, or external sync in this release.
 
-OpenAI proposes changes. TypeSafe Jev checks placement, duplicates and conflicts.
+The chat planner proposes changes. OpenAI Decisions checks placement, duplicates and conflicts.
 The application validates access, scope and structure. Never give either model raw
 external URLs. Keep the full HTTPS reference on the item without fetching it.
 Exact status and link actions need no AI. Provider failure must not look like success.
@@ -107,6 +119,10 @@ increases it, so stale clients get 409 and other editors reload.
 `GET /` renders Inertia `atlas` with `auth.user`, `projects: [{id,name,key}]`,
 `project: Project|null`, and `focus: number|null`. Guests see the sign-in form.
 `GET /projects/{project}?item=42` opens a project at an item **number**.
+`GET /projects/{project}/items/{item}/versions` takes an active node **id**.
+It returns `[{id,actor,created_at,state}]` in change order. `state` holds the
+saved node fields except `id` and `number`. Only changes that wrote the node
+appear. Undone changes, questions and chat messages do not create versions.
 `POST /preferences/palette` takes and returns `{palette}` for the signed-in user.
 `POST /projects` takes `{message}`. `POST /projects/{project}/actions` takes
 `{version, action, ...fields}`. `POST /projects/{project}/chat` takes
@@ -121,14 +137,14 @@ provider failure. Broadcast `.project.changed` with `{version}` on private
 questions, history, members`. IDs are numeric. Use nullable `parent_id` for top-level
 items. Fields below are also the JSON read model.
 
-- Item: `id,number,parent_id,kind` (`concept|task`), `title,description,status`
+- Item (node): `id,number,parent_id,title,description,status`
   (`planned|in_progress|done`), `related_ids:number[],links:[{label,url}]`.
 - Decision: `id,item_id|null,text`. Question: `id,item_id|null,text,proposal|null,
   decision_id|null,exchange_id|null`. Proposal is an action object. History entry:
   `id,actor` (name), `message` (request or reason), `reply,item_ids,exchange_id|null,
   undoable,created_at` (ISO), `changes` (list of human-readable before/after strings).
   Member: `id,name,email`.
-- Operations: `add` (kind?,title,description,parent_id), `edit` (item_id,title,description),
+- Operations: `add` (title,description,parent_id), `edit` (item_id,title,description),
   `move` (item_id,parent_id), `status` (item_id,status), `relate` (item_id,related_id),
   `link` (item_id,label,url), `archive` (item_id), `rule` (item_id nullable,text,
   decision_id optional for replacement), `resolve` (question_id,accept boolean),

@@ -61,7 +61,7 @@ class UpdateProject
                 'undo' => 'Change reversed.',
                 'status' => 'Status updated.',
                 'link' => 'Reference attached.',
-                'relate' => 'Items connected.',
+                'relate' => 'Nodes connected.',
                 default => 'Map updated.',
             };
             $exchange = null;

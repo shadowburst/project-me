@@ -183,7 +183,7 @@ class ApplyChanges
         $text = ['nullable', 'string', 'max:10000'];
 
         return match ($action) {
-            'add' => ['kind' => ['nullable', Rule::in(['concept', 'task'])], 'title' => $title, 'description' => $text, 'parent_id' => $optionalRef, 'temp_id' => ['nullable', 'integer', 'lt:0']],
+            'add' => ['title' => $title, 'description' => $text, 'parent_id' => $optionalRef, 'temp_id' => ['nullable', 'integer', 'lt:0']],
             'edit' => ['item_id' => $ref, 'title' => ['sometimes', ...$title], 'description' => ['sometimes', ...$text]],
             'move' => ['item_id' => $ref, 'parent_id' => ['present', ...$optionalRef]],
             'status' => ['item_id' => $ref, 'status' => ['required', Rule::in(['planned', 'in_progress', 'done'])]],
@@ -211,8 +211,6 @@ class ApplyChanges
             'project_id' => $this->project->id,
             'number' => $number,
             'parent_id' => $parent?->id,
-            // Kind is internal only. Any item can hold children.
-            'kind' => $op['kind'] ?? 'concept',
             'title' => $op['title'],
             'description' => $op['description'] ?? '',
             'status' => 'planned',
@@ -530,7 +528,7 @@ class ApplyChanges
     }
 
     /**
-     * Every active item sits at the top or under an active item of any kind, no item
+     * Every active item sits at the top or under another active item, no item
      * contains itself, and live rules and questions only point at active items.
      */
     private function checkStructure(): void

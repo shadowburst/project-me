@@ -13,6 +13,7 @@ Route::post('/preferences/palette', [PreferenceController::class, 'palette'])
 Route::middleware('auth')->controller(ProjectController::class)->group(function (): void {
     Route::get('/projects/{project}', 'show')->name('projects.show');
     Route::get('/projects/{project}/map', 'map')->name('projects.map');
+    Route::get('/projects/{project}/items/{item}/versions', 'versions')->whereNumber('item')->name('projects.versions');
     Route::middleware('throttle:60,1')->group(function (): void {
         Route::post('/projects', 'store')->name('projects.store');
         Route::post('/projects/{project}/chat', 'update')->name('projects.chat');

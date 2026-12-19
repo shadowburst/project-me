@@ -17,7 +17,7 @@ use Laravel\Ai\Responses\Data\ChoiceAnswer;
 use Throwable;
 
 /**
- * Checks proposed operations with TypeSafe Jev before they are applied.
+ * Checks proposed operations before they are applied.
  *
  * Additions, edits and moves are checked for conflicts with the relevant
  * rules, near duplicates, placement and clarity. Exact actions (status,
@@ -76,7 +76,7 @@ final class CheckChanges
     }
 
     /**
-     * Prepare the Jev questions for one operation.
+     * Prepare the questions for one operation.
      *
      * @param  array<string, mixed>  $op
      * @param  list<array<string, mixed>>  $operations
@@ -325,7 +325,7 @@ final class CheckChanges
     }
 
     /**
-     * An existing parent (or null for top level) that Jev prefers with confidence, else false.
+     * An existing parent (or null for top level) that the checker prefers with confidence, else false.
      *
      * @param  array<string, mixed>  $op
      * @param  array<string, mixed>  $plan
@@ -380,13 +380,13 @@ final class CheckChanges
     }
 
     /**
-     * Ask every question in as few System One requests as the budget allows.
+     * Ask every question in as few requests as the budget allows.
      *
      * @return array<string, BooleanAnswer|ChoiceAnswer>
      */
     private function classify(): array
     {
-        abort_if(! Classification::isFaked() && blank(config('ai.providers.typesafe.key')), 503, 'Set TYPESAFE_API_KEY to check map changes.');
+        abort_if(! Classification::isFaked() && blank(config('ai.providers.openai.key')), 503, 'Set OPENAI_API_KEY to check map changes.');
         $redactor = new UrlRedactor;
         $state = $redactor->redactValue($this->state);
         $answers = [];
@@ -404,7 +404,7 @@ final class CheckChanges
                 $response = Classification::of($state)
                     ->questions($questions)
                     ->timeout((int) config('atlas.checker.timeout', 20))
-                    ->classify(config('atlas.checker.provider', 'typesafe'), config('atlas.checker.model'));
+                    ->classify(config('atlas.checker.provider'));
 
                 foreach ($questions as $key => $question) {
                     $answer = $response->answer($key);
@@ -445,7 +445,6 @@ final class CheckChanges
      */
     private function parentOptions(string $title, ?int $item, int $n, array $operations): array
     {
-        // Any item can be a parent, whatever its internal kind.
         $candidates = array_values(array_filter(
             array_keys($this->index->items),
             fn (int $id): bool => $item === null || ! $this->index->isWithin($id, $item),
@@ -529,7 +528,7 @@ final class CheckChanges
     }
 
     /**
-     * Reference to an item for the Jev state; adds the item to the state.
+     * Reference to an item in the question input; adds the item to the input.
      */
     private function label(?int $id): string
     {

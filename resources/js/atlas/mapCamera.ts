@@ -123,15 +123,16 @@ export function mountMap(surface: HTMLElement) {
     surface.addEventListener('pointerleave', reset);
     motion.addEventListener('change', reset);
 
-    function show(frame: Frame) {
+    function show(frame: Frame, scrubbing = false) {
         cancelAnimationFrame(raf);
         raf = 0;
         const { points, cx, cy } = frame;
         const paths = surface.querySelectorAll<SVGPathElement>(
-            '.print-lines path:first-child',
+            '.map-scene .print-lines path:first-child',
         );
-        const pulses =
-            surface.querySelectorAll<SVGPathElement>('.branch-pulse');
+        const pulses = surface.querySelectorAll<SVGPathElement>(
+            '.map-scene .branch-pulse',
+        );
         const lengths = points.map(({ x, y }) =>
             Math.hypot(x, y - points[0].y),
         );
@@ -156,7 +157,11 @@ export function mountMap(surface: HTMLElement) {
             (lift !== 0 ||
                 ((last.cx !== cx || last.cy !== cy) &&
                     performance.now() - flight.since >= flight.duration));
-        if (
+        if (scrubbing) {
+            flight.duration = flight.dolly = 0;
+            zoom = targetZoom = 1;
+            press.since = pull.release = -Infinity;
+        } else if (
             changed ||
             reframe ||
             (frame.reveal && frame.reveal !== last?.reveal)
@@ -197,7 +202,7 @@ export function mountMap(surface: HTMLElement) {
                 r: anchor?.r ?? 0,
                 index: Math.max(0, to),
                 since: performance.now(),
-                duration: changed ? 810 : reframe ? 420 : 540,
+                duration: changed ? 490 : reframe ? 420 : 540,
                 dolly: reframe ? 0 : outward ? -0.5 : 1,
                 lift,
             };
@@ -218,11 +223,8 @@ export function mountMap(surface: HTMLElement) {
                     : 1;
             const travel = 1 - spring(t);
             // Let the incoming labels and card follow the zoom as they become visible.
-            const fade = flight.dolly
-                ? Math.max(0, Math.min(1, (t - 0.12) * 4))
-                : 1;
-            const arrival =
-                1 / (1 + flight.dolly * (1 - spring((t - 0.08) / 0.92)));
+            const fade = flight.dolly ? Math.min(1, t * 2.2) : 1;
+            const arrival = 1 / (1 + flight.dolly * travel);
             const pulseSpeed = 2;
             const elapsed =
                 motion.matches || press.index !== 0
@@ -234,6 +236,8 @@ export function mountMap(surface: HTMLElement) {
             yaw += (targetYaw - yaw) * 0.16;
             pitch += (targetPitch - pitch) * 0.16;
             zoom += (targetZoom - zoom) * 0.38;
+            const zooming = Math.abs(targetZoom - zoom) > 0.001;
+            if (!zooming) zoom = targetZoom;
             const dolly = (distance * (1 + travel * flight.dolly)) / zoom;
             camera.position.set(
                 dolly * Math.sin(yaw),
@@ -266,19 +270,14 @@ export function mountMap(surface: HTMLElement) {
             center.y += flight.lift * travel;
             screen = world.map((rest, i) => {
                 const active = flight.index === i;
-                const delay = 0.09 + Math.min(i, 10) * 0.014;
-                const enter =
-                    active || !flight.dolly
-                        ? 1
-                        : spring((t - delay) / (1 - delay), 6.5);
+                const enter = active ? 1 : fade;
                 const pulse = (elapsed - travelMs[i]) / settleMs;
                 // Peak after one third of the motion, then ease back to rest.
                 const bounce =
                     i && pulse > 0 && pulse < 1
                         ? ((27 / 4) * pulse * (1 - pulse) ** 2) ** 2
                         : 0;
-                const spread = flight.dolly < 0 ? 1 : 0.55 + 0.45 * enter;
-                const v = i ? world[0].clone().lerp(rest, spread) : center;
+                const v = i ? rest.clone() : center;
                 const shift = (9 * bounce) / Math.max(180, lengths[i]);
                 v.x += points[i].x * shift;
                 v.y -= (points[i].y - points[0].y) * shift;
@@ -300,12 +299,12 @@ export function mountMap(surface: HTMLElement) {
                 if (active && flight.r) {
                     r += (flight.r - r) * travel;
                 }
-                const restingRadius = Math.max(0, r) * enter;
+                const restingRadius = Math.max(0, r);
                 r = restingRadius * (1 + 0.08 * bounce);
                 const el = labels[i];
                 el.style.transform = `translate3d(${x}px,${y}px,0)`;
                 el.style.setProperty('--r', `${restingRadius}px`);
-                el.style.opacity = String(Math.min(1, enter));
+                el.style.opacity = String(enter);
                 const tracked = active && flight.r && flight.dolly;
                 el.style.setProperty('--arrival', String(arrival));
                 // The traveling title already scales between its two font sizes.
@@ -313,8 +312,11 @@ export function mountMap(surface: HTMLElement) {
                     '--title-scale',
                     String(tracked ? 1 / arrival : 1),
                 );
-                el.style.setProperty('--label', String(tracked ? 1 : fade));
-                el.style.setProperty('--info', String(fade));
+                el.style.setProperty(
+                    '--label',
+                    String(active && !tracked ? fade : 1),
+                );
+                el.style.setProperty('--info', String(active ? fade : 1));
                 if (tracked && t < 1) {
                     // Zoom the previous scene around the same point the live camera tracks.
                     const scale = 1 + (1 - travel) * flight.dolly;
@@ -344,7 +346,7 @@ export function mountMap(surface: HTMLElement) {
                         : `${x + dx * 1.12} ${y} ${node.x - dx * 0.25} ${node.y}`;
                 const curve = `M${x} ${y} C${controls} ${node.x} ${node.y}`;
                 path.setAttribute('d', curve);
-                const visibility = Math.min(1, node.r / 8, r / 8);
+                const visibility = Math.min(fade, node.r / 8, r / 8);
                 path.style.opacity = String(0.3 * visibility);
                 const progress = elapsed / travelMs[i + 1];
                 const pulse = pulses[i];
@@ -360,7 +362,7 @@ export function mountMap(surface: HTMLElement) {
                 t < 1 ||
                 elapsed < pulseDuration ||
                 (pull.pointer === -1 && recoil !== 0) ||
-                Math.abs(targetZoom - zoom) > 0.001 ||
+                zooming ||
                 Math.abs(yaw - targetYaw) + Math.abs(pitch - targetPitch) >
                     0.0005
             )

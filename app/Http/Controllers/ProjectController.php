@@ -48,6 +48,11 @@ class ProjectController extends Controller
         return response()->json($this->map->handle($request->user(), $project))->header('Cache-Control', 'private, no-store');
     }
 
+    public function versions(Request $request, Project $project, int $item): JsonResponse
+    {
+        return response()->json($this->map->versions($request->user(), $project, $item))->header('Cache-Control', 'private, no-store');
+    }
+
     public function store(Request $request, CreateProject $create): JsonResponse
     {
         $input = $request->validate(['message' => 'required_unless:example,true|string|max:16000', 'example' => 'sometimes|boolean']);
@@ -61,7 +66,7 @@ class ProjectController extends Controller
         $action = $request->routeIs('projects.chat') ? 'chat' : $request->input('action');
         $fields = match ($action) {
             'chat' => ['message' => 'required|string|max:16000', 'item_id' => 'nullable|integer|min:1', 'exchange_id' => 'nullable|integer|min:1', 'question_id' => 'nullable|integer|min:1'],
-            'add' => ['kind' => 'sometimes|in:concept,task', 'title' => 'required|string|max:180', 'description' => 'nullable|string|max:5000', 'parent_id' => 'nullable|integer|min:1'],
+            'add' => ['title' => 'required|string|max:180', 'description' => 'nullable|string|max:5000', 'parent_id' => 'nullable|integer|min:1'],
             'edit' => ['item_id' => 'required|integer|min:1', 'title' => 'required|string|max:180', 'description' => 'nullable|string|max:5000'],
             'move' => ['item_id' => 'required|integer|min:1', 'parent_id' => 'present|nullable|integer|min:1'],
             'status' => ['item_id' => 'required|integer|min:1', 'status' => 'required|in:planned,in_progress,done'],

@@ -79,9 +79,9 @@ export function layout(
     const count = weights.length;
     const center = {
         x: 0,
-        y: focused ? -24 : -Math.min(h * 0.13, 38),
+        y: focused ? -Math.min(42, h * 0.09) : -Math.min(h * 0.13, 38),
         z: 0,
-        radius: portrait ? 26 : 40,
+        radius: focused && h < 450 ? 16 : portrait ? 26 : 40,
         side: 'center',
     } as const;
     const places: Place[] = [center];

@@ -19,7 +19,7 @@ it('opens an example at a permanent item number and protects edits between users
     $project = $this->postJson('/projects', ['example' => true])
         ->assertCreated()->assertJsonCount(24, 'project.items')
         ->assertJsonPath('project.items.0.title', 'Living atlas')
-        ->assertJsonPath('receipt.message', 'Created the Project Me example. Open any item to see more.')->json('project');
+        ->assertJsonPath('receipt.message', 'Created the Project Me example. Select a node to explore it.')->json('project');
     expect(array_filter(array_column($project['items'], 'description'), fn ($text) => $text === ''))->toBe([]);
     $id = $project['id'];
     $item = $project['items'][3];
@@ -37,6 +37,26 @@ it('opens an example at a permanent item number and protects edits between users
         ->assertJsonPath('project.history.0.actor', $this->editor->name)
         ->assertJsonPath('project.history.0.message', 'Changed the status of #4 “Test keyboard navigation” from planned to done');
     $this->actingAs($this->owner)->postJson("/projects/$id/actions", $action)->assertConflict();
+});
+
+it('returns only saved versions of the requested node to project members', function () {
+    fakeChangeChecks();
+    $project = $this->postJson('/projects', ['example' => true])->json('project');
+    $base = '/projects/'.$project['id'];
+    $node = $project['items'][0];
+    $path = "$base/items/{$node['id']}/versions";
+    $description = str_repeat('Full description. ', 30).'End.';
+    $this->postJson("$base/actions", ['version' => 1, 'action' => 'edit', 'item_id' => $node['id'], 'title' => 'Atlas', 'description' => $description])->assertOk();
+    $this->postJson("$base/actions", ['version' => 2, 'action' => 'rule', 'item_id' => $node['id'], 'text' => 'Keep it clear.'])->assertOk();
+    $change = $this->postJson("$base/actions", ['version' => 3, 'action' => 'status', 'item_id' => $node['id'], 'status' => 'done'])->json('receipt.change_id');
+    $this->getJson($path)->assertOk()->assertJsonCount(3)
+        ->assertJsonPath('0.state.title', $node['title'])->assertJsonPath('1.state.description', $description)
+        ->assertJsonPath('2.state.status', 'done')->assertJsonPath('2.actor', $this->owner->name)
+        ->assertJsonMissingPath('0.undo_data');
+    $this->postJson("$base/actions", ['version' => 4, 'action' => 'undo', 'change_id' => $change])->assertOk();
+    $this->getJson($path)->assertJsonCount(2)->assertJsonPath('1.state.status', 'planned');
+    $this->getJson("$base/items/9999999/versions")->assertNotFound();
+    $this->actingAs($this->editor)->getJson($path)->assertForbidden();
 });
 
 it('requires a second step for every rule and archives its scope only after review', function () {
@@ -57,11 +77,11 @@ it('requires a second step for every rule and archives its scope only after revi
 
 it('applies independent requests together and keeps a disputed proposal in the exchange', function () {
     $plan = ['name' => 'Reporting', 'reply' => 'I have a suggestion.', 'operations' => [
-        ['action' => 'add', 'title' => 'Dashboard', 'kind' => 'concept', 'parent_id' => null],
-        ['action' => 'add', 'title' => 'Email reports', 'kind' => 'concept', 'parent_id' => null],
+        ['action' => 'add', 'title' => 'Dashboard', 'parent_id' => null],
+        ['action' => 'add', 'title' => 'Email reports', 'parent_id' => null],
     ]];
     Planner::fake([$plan]);
-    fakeJev(['c1_clear' => 0.1]);
+    fakeChangeChecks(['c1_clear' => 0.1]);
     $this->postJson('/projects', ['message' => 'Add a dashboard and emailed reports.'])
         ->assertCreated()->assertJsonCount(1, 'project.items')->assertJsonCount(1, 'project.questions')
         ->assertJsonPath('project.items.0.title', 'Dashboard')->assertJsonCount(1, 'project.history');
@@ -73,37 +93,37 @@ it('keeps the database empty if initial planning fails', function () {
     expect(Project::count())->toBe(0);
 });
 
-it('confirms a duplicate once and releases its dependent task in the same exchange', function () {
+it('confirms a duplicate once and releases its child node in the same exchange', function () {
     $project = $this->postJson('/projects', ['example' => true])->assertCreated()->json('project');
     Planner::fake([['reply' => 'Two maps.', 'operations' => [
-        ['action' => 'add', 'kind' => 'concept', 'title' => 'Living atlas', 'temp_id' => -2],
-        ['action' => 'add', 'kind' => 'task', 'title' => 'Test zoom', 'temp_id' => -3, 'parent_id' => -2],
+        ['action' => 'add', 'title' => 'Living atlas', 'temp_id' => -2],
+        ['action' => 'add', 'title' => 'Test zoom', 'temp_id' => -3, 'parent_id' => -2],
     ]]]);
-    fakeJev();
+    fakeChangeChecks();
     $project = $this->postJson('/projects/'.$project['id'].'/chat', ['version' => 1, 'message' => 'Add another Living atlas. Test zoom on the second map.'])
         ->assertOk()->assertJsonCount(2, 'project.questions')->json('project');
     $path = '/projects/'.$project['id'].'/actions';
     $resolve = fn ($question, $version) => $this->postJson($path, ['action' => 'resolve', 'version' => $version, 'question_id' => $question['id'], 'accept' => true]);
-    [$task, $map] = $project['questions'];
-    $resolve($task, 2)->assertUnprocessable();
+    [$zoom, $map] = $project['questions'];
+    $resolve($zoom, 2)->assertUnprocessable();
     $state = $resolve($map, 2)->assertOk()->assertJsonCount(25, 'project.items')->json('project');
-    $resolve($task, $state['version'])->assertOk()
+    $resolve($zoom, $state['version'])->assertOk()
         ->assertJsonPath('project.items.25.parent_id', $state['items'][24]['id'])
         ->assertJsonPath('project.history.0.exchange_id', $map['exchange_id'])
         ->assertJsonCount(0, 'project.questions');
 });
 
 it('does not send a brief or an edit when provider keys are missing', function () {
-    config(['ai.providers.openai.key' => '', 'ai.providers.typesafe.key' => '']);
+    config(['ai.providers.openai.key' => '']);
     $this->postJson('/projects', ['message' => 'Draw an atlas'])->assertStatus(503);
     $project = $this->postJson('/projects', ['example' => true])->assertCreated()->json('project');
-    $this->postJson('/projects/'.$project['id'].'/actions', ['version' => 1, 'action' => 'add', 'title' => 'Roadmap', 'kind' => 'concept'])
+    $this->postJson('/projects/'.$project['id'].'/actions', ['version' => 1, 'action' => 'add', 'title' => 'Roadmap'])
         ->assertStatus(503);
     expect(Project::firstOrFail()->version)->toBe(1);
 });
 
 it('does not let a pending edit overwrite a newer description', function () {
-    fakeJev();
+    fakeChangeChecks();
     $project = $this->postJson('/projects', ['example' => true])->json('project');
     $path = '/projects/'.$project['id'].'/actions';
     $edit = ['action' => 'edit', 'item_id' => $project['items'][0]['id']];
@@ -135,12 +155,12 @@ it('undoes back to the earlier version and tells other editors', function () {
     $this->postJson($path, ['version' => 2, 'action' => 'undo', 'change_id' => $change])->assertConflict();
 });
 
-it('adds an item without a kind under any item', function () {
-    fakeJev();
+it('adds a node at any depth without a type', function () {
+    fakeChangeChecks();
     $project = $this->postJson('/projects', ['example' => true])->json('project');
-    $task = collect($project['items'])->firstWhere('title', 'Test keyboard navigation');
-    $this->postJson('/projects/'.$project['id'].'/actions', ['version' => 1, 'action' => 'add', 'title' => 'Focus ring', 'parent_id' => $task['id']])
-        ->assertOk()->assertJsonPath('project.items.24.parent_id', $task['id'])
-        ->assertJsonPath('project.items.24.kind', 'concept')
+    $zoom = collect($project['items'])->firstWhere('title', 'Test keyboard navigation');
+    $this->postJson('/projects/'.$project['id'].'/actions', ['version' => 1, 'action' => 'add', 'title' => 'Focus ring', 'parent_id' => $zoom['id']])
+        ->assertOk()->assertJsonPath('project.items.24.parent_id', $zoom['id'])
+        ->assertJsonMissingPath('project.items.24.kind')
         ->assertJsonPath('project.history.0.message', 'Added #25 “Focus ring” under #4 “Test keyboard navigation”');
 });

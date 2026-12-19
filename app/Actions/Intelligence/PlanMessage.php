@@ -113,8 +113,7 @@ final class PlanMessage
                 'id' => $questionId,
                 'item_id' => isset($question['item_id']) ? (int) $question['item_id'] : null,
                 'text' => Str::limit((string) $question['text'], 600),
-                // Kind is internal: the planner never sees it.
-                'proposal' => is_array($question['proposal'] ?? null) ? array_diff_key($question['proposal'], ['kind' => true]) : null,
+                'proposal' => $question['proposal'] ?? null,
             ];
         }
 
@@ -338,8 +337,6 @@ final class PlanMessage
 
         switch ($op['action'] ?? null) {
             case 'add':
-                // Kind is internal: keep a valid one, else every new item is a concept.
-                $kind = in_array($op['kind'] ?? null, ['concept', 'task'], true) ? $op['kind'] : 'concept';
                 $title = $this->clean($op['title'] ?? '', $redactor, 200);
                 $parent = ($op['parent_id'] ?? null) === null ? null : $ref($op['parent_id']);
 
@@ -356,7 +353,6 @@ final class PlanMessage
                 $add = [
                     'action' => 'add',
                     'temp_id' => $temp,
-                    'kind' => $kind,
                     'title' => $title,
                     'description' => $this->clean($op['description'] ?? '', $redactor, 5000),
                     'parent_id' => $parent,

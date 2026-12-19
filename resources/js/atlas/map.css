@@ -54,9 +54,15 @@
     inset: 0 0 85px;
     pointer-events: none;
 }
-.map-scene {
+.map-scene,
+.map-outgoing {
     position: absolute;
     inset: 0;
+}
+.map-outgoing {
+    pointer-events: none;
+}
+.map-scene {
     view-transition-name: map-scene;
 }
 .atlas .map-scene:focus {
@@ -229,7 +235,7 @@
     transform: none;
     top: 0;
     background: transparent;
-    padding: 0 32px 10px;
+    padding: 0 6px 6px;
     gap: 4px;
 }
 .focus-card .lens-title {
@@ -252,52 +258,45 @@
 .item-details {
     opacity: var(--info, 1);
 }
+.node-actions {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    border-top: 1px solid var(--line);
+    padding-top: 5px;
+    margin-top: 5px;
+    color: var(--muted);
+}
+.atlas-map .node-actions button {
+    flex-direction: column;
+    gap: 3px;
+    min-height: 46px;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 550;
+}
+.atlas-map .node-actions svg {
+    width: 16px;
+    height: 16px;
+}
+.node-actions button:is(:hover, :focus-visible, [aria-pressed='true']) {
+    color: var(--accent);
+    background: var(--wash);
+}
+.destination {
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    padding-bottom: 4px;
+}
+.destination .solid {
+    width: 100%;
+}
 .focus-card .statuses {
     display: flex;
     align-items: center;
     gap: 2px;
     border-top: 1px solid var(--line);
     padding-top: 6px;
-}
-.item-fold {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    visibility: hidden;
-}
-.item-fold > div {
-    min-height: 0;
-    overflow: clip;
-}
-.expanded .item-fold {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    visibility: visible;
-}
-.atlas-map .focus-card.expanded .lens-description {
-    display: block;
-    white-space: pre-line;
-}
-.atlas-map .lens .focus-card.expanded {
-    width: min(92vw, 420px);
-}
-.atlas-map:has(.focus-card.expanded) .lens:not(.center, :hover, :focus-within) {
-    filter: opacity(0.55);
-}
-.atlas-map .item-expand {
-    position: absolute;
-    right: 6px;
-    top: 6px;
-    min-height: 36px;
-    min-width: 36px;
-    color: var(--muted);
-}
-.item-expand svg {
-    width: 16px;
-    height: 16px;
-}
-.atlas-map .item-expand:hover {
-    color: var(--accent);
 }
 .atlas-map .statuses button {
     flex: auto;
@@ -321,7 +320,16 @@
 .atlas-map.compact .focus-card .lens-description {
     -webkit-line-clamp: 1;
 }
-.atlas-map.short .focus-card:not(.expanded) .lens-description {
+.atlas-map.short .focus-card .lens-description {
+    display: none;
+}
+.short .focus-card {
+    padding-block: 6px;
+}
+.short .node-actions button {
+    min-height: 34px;
+}
+.short .node-actions svg {
     display: none;
 }
 @media (hover: hover) {
@@ -512,18 +520,6 @@
     }
 }
 @media (prefers-reduced-motion: no-preference) {
-    .focus-card {
-        transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .item-fold {
-        transition:
-            grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-            opacity 0.24s,
-            visibility 0.34s;
-    }
-    .lens:not(.center) {
-        transition: filter 0.25s;
-    }
     .lens-title,
     .lens-label::before {
         transition:

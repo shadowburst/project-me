@@ -17,17 +17,19 @@ import {
     useRef,
     useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { mountMap } from './mapCamera';
 import { branchWeights, capacity, layout, tree } from './mapLayout';
+import { mountWheel } from './mapWheel';
 import type { Project } from './types';
 import './map.css';
 
 type Props = {
     project: Project;
     selected: number | null;
-    onSelect: (id: number | null) => void;
+    onSelect: (id: number | null, scrubbing?: boolean) => void;
     details: React.ReactNode;
-    expanded: boolean;
+    picking: boolean;
     reveal: { ids: number[]; animate: boolean } | null;
 };
 
@@ -56,12 +58,13 @@ export default function AtlasMap({
     selected,
     onSelect,
     details,
-    expanded,
+    picking,
     reveal,
 }: Props) {
     const surface = useRef<HTMLDivElement>(null);
     const stage = useRef<HTMLDivElement>(null);
     const scene = useRef<HTMLDivElement>(null);
+    const scrubbing = useRef(false);
     const camera = useRef<ReturnType<typeof mountMap> | null>(null);
     const outline = useRef<HTMLDialogElement>(null);
     const [open, setOpen] = useState(false);
@@ -96,21 +99,13 @@ export default function AtlasMap({
         setPaging({ selected, index: page * size, reveal });
     const last = Math.max(0, Math.ceil(all.length / size) - 1);
     const offset = Math.min(last, page) * size;
-    const visible =
-        expanded && box.w < 1180 ? [] : all.slice(offset, offset + size);
+    const visible = all.slice(offset, offset + size);
     const points = layout(
         box.w,
         box.h,
         visible.map((i) => weight(i.id)),
-        !!focus,
+        !!focus || picking,
     );
-    if (expanded) {
-        points[0].y = Math.max(
-            (box.h < 365 ? 68 : box.h < 500 ? 90 : 128) - box.h / 2,
-            -156,
-        );
-        points[0].radius = Math.min(points[0].radius, box.h < 365 ? 18 : 32);
-    }
     const items = [focus, ...visible];
     const depths = items.map((item) => (item ? levels.get(item.id)! : 0));
 
@@ -155,25 +150,28 @@ export default function AtlasMap({
         const observer = new ResizeObserver(align);
         observer.observe(title);
         return () => observer.disconnect();
-    }, [focus?.id]);
+    }, [focus?.id, picking]);
 
     const projectScene = useEffectEvent(() => {
-        camera.current?.show({
-            ...box,
-            depth: depths[0],
-            reveal: reveal?.animate ? reveal.ids : null,
-            points: points.map((point, i) => ({
-                ...point,
-                id: items[i]?.id ?? null,
-            })),
-        });
+        camera.current?.show(
+            {
+                ...box,
+                depth: depths[0],
+                reveal: reveal?.animate ? reveal.ids : null,
+                points: points.map((point, i) => ({
+                    ...point,
+                    id: items[i]?.id ?? null,
+                })),
+            },
+            scrubbing.current,
+        );
     });
     useLayoutEffect(() => {
         if (box.w) projectScene();
     }, [
         box,
         selected,
-        expanded,
+        picking,
         offset,
         visible.length,
         branches.length,
@@ -184,11 +182,11 @@ export default function AtlasMap({
     function choose(id: number | null) {
         if (surface.current?.contains(document.activeElement))
             scene.current?.focus({ preventScroll: true });
-        onSelect(id);
+        onSelect(id, scrubbing.current);
     }
     function back() {
         if (preview) setPreview(false);
-        else choose(parent?.id ?? null);
+        else if (focus) choose(parent?.id ?? null);
     }
     function zoom(target?: Element | null) {
         const id =
@@ -207,11 +205,43 @@ export default function AtlasMap({
     const gesture = useEffectEvent((inward: boolean, target: Element | null) =>
         inward ? zoom(target) : back(),
     );
+    const scrollLevel = useEffectEvent(
+        (inward: boolean, target: Element | null, trail: number[]) => {
+            if (open) return false;
+            let id = parent?.id ?? null;
+            if (inward) {
+                const branch =
+                    target?.closest<HTMLElement>('[data-branch]')?.dataset
+                        .branch;
+                const child = branch
+                    ? Number(branch)
+                    : (trail.at(-1) ??
+                      (visible.length === 1 ? visible[0].id : undefined));
+                if (child === undefined || !visible.some((i) => i.id === child))
+                    return false;
+                id = child;
+                if (trail.at(-1) === child) trail.pop();
+                else trail.length = 0;
+            } else {
+                if (!focus) {
+                    if (preview) setPreview(false);
+                    return false;
+                }
+                trail.push(focus.id);
+            }
+            scrubbing.current = true;
+            try {
+                flushSync(() => choose(id));
+            } finally {
+                scrubbing.current = false;
+            }
+            return true;
+        },
+    );
     useEffect(() => {
         const element = surface.current!;
         let pinch = 0,
-            scale = 1,
-            timer = 0;
+            scale = 1;
         let anchor: Element | null = null;
         let x = 0,
             y = 0;
@@ -238,33 +268,13 @@ export default function AtlasMap({
         function finish() {
             camera.current?.pinch(1, x, y);
             if (scale > 1.25 || scale < 0.8) gesture(scale > 1, anchor);
-            pinch = timer = 0;
+            pinch = 0;
             scale = 1;
         }
-        // A wheel notch and a trackpad pinch should each cross one level per gesture.
-        function wheel(e: WheelEvent) {
-            const target = e.target as Element;
-            if (
-                !target.closest('.map-scene') ||
-                target.closest('.focus-card.expanded') ||
-                Math.abs(e.deltaY) <= Math.abs(e.deltaX) ||
-                pinch
-            )
-                return;
-            e.preventDefault();
-            if (!timer) begin(e.clientX, e.clientY);
-            clearTimeout(timer);
-            const unit =
-                e.deltaMode === WheelEvent.DOM_DELTA_LINE
-                    ? 16
-                    : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
-                      ? element.clientHeight
-                      : 1;
-            update(
-                scale * Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.005)),
-            );
-            timer = window.setTimeout(finish, 140);
-        }
+        const wheel = mountWheel(scene.current!, (inward, px, py, trail) => {
+            if (inward) begin(px, py);
+            return scrollLevel(inward, anchor, trail);
+        });
         function distance(t: TouchList) {
             return Math.hypot(
                 t[0].clientX - t[1].clientX,
@@ -278,6 +288,7 @@ export default function AtlasMap({
             )
                 return;
             const [a, b] = Array.from(e.touches);
+            wheel.reset();
             begin((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
             pinch = distance(e.touches);
         }
@@ -289,16 +300,14 @@ export default function AtlasMap({
             if (e.type === 'touchcancel') scale = 1;
             if (pinch) finish();
         }
-        element.addEventListener('wheel', wheel, { passive: false });
         element.addEventListener('touchstart', start);
         element.addEventListener('touchmove', move);
         element.addEventListener('touchend', end);
         element.addEventListener('touchcancel', end);
         return () => {
-            clearTimeout(timer);
+            wheel.destroy();
             element.removeEventListener('touchend', end);
             element.removeEventListener('touchcancel', end);
-            element.removeEventListener('wheel', wheel);
             element.removeEventListener('touchstart', start);
             element.removeEventListener('touchmove', move);
         };
@@ -307,15 +316,21 @@ export default function AtlasMap({
     return (
         <div
             ref={surface}
-            className={`atlas-map ${box.w < 740 ? 'portrait' : ''} ${box.h < 500 ? 'compact' : ''} ${box.h < 365 ? 'short' : ''}`}
+            className={`atlas-map ${box.w < 740 ? 'portrait' : ''} ${box.h < 500 ? 'compact' : ''} ${box.h < 365 || (box.w < 740 && box.h < 420) ? 'short' : ''}`}
             style={
                 {
                     '--stage': `${box.w}px`,
-                    '--room': `${box.h / 2 - points[0].y}px`,
                 } as React.CSSProperties
             }
             onKeyDown={(e) => {
-                if (open || e.altKey || e.ctrlKey || e.metaKey) return;
+                if (
+                    open ||
+                    e.defaultPrevented ||
+                    e.altKey ||
+                    e.ctrlKey ||
+                    e.metaKey
+                )
+                    return;
                 const target = e.target as HTMLElement;
                 if (target.closest('.item-details')) return;
                 const buttons = Array.from(
@@ -400,8 +415,8 @@ export default function AtlasMap({
                             <Echo count={count} />
                             <div
                                 className={
-                                    center && focus
-                                        ? `focus-card${expanded ? ' expanded' : ''}`
+                                    center && (focus || picking)
+                                        ? 'focus-card'
                                         : 'lens-content'
                                 }
                             >
@@ -584,7 +599,7 @@ export default function AtlasMap({
                             </li>
                         ))}
                     </ol>
-                    {!project.items.length && <p>No items yet.</p>}
+                    {!project.items.length && <p>No nodes yet.</p>}
                 </dialog>
             )}
         </div>
