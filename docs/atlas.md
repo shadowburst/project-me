@@ -12,9 +12,10 @@ use Mailpit or the `log` mailer. Run `composer setup`, `pnpm install` and
 `pnpm run build`. Serve the app and start the Reverb worker. Set the public
 Reverb host, port and scheme before building. The server must allow the app host.
 
-Set `OPENAI_API_KEY` for chat and change checks. The key must allow the OpenAI
-Decisions API. Laravel AI selects the default OpenAI models for chat and change
-checks. Use `OPENAI_MODEL` to override the chat model.
+Set `OPENAI_API_KEY` for chat and `TYPESAFE_API_KEY` for change checks.
+Use `OPENAI_MODEL` to override the chat model. To use OpenAI Decisions
+instead of TypeSafe, set `ATLAS_CHECKER_PROVIDER=openai` and use an OpenAI
+key with Decisions access.
 Without keys, sign in and choose **Explore a Project Me example**. Use the
 outline to select a node. Try status changes, named links, rules and Undo.
 
@@ -97,7 +98,7 @@ show. Every item represents one node, from the project goal to a specific detail
 Each node can have one parent and any number of children. Cross-links are not dependencies. Future Kanban ordering and Gantt
 dates do not change the hierarchy. No board, schedule, or external sync in this release.
 
-The chat planner proposes changes. OpenAI Decisions checks placement, duplicates and conflicts.
+The chat planner proposes changes. Laravel AI checks placement, duplicates and conflicts.
 The application validates access, scope and structure. Never give either model raw
 external URLs. Keep the full HTTPS reference on the item without fetching it.
 Exact status and link actions need no AI. Provider failure must not look like success.

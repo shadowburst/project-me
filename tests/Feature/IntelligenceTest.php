@@ -184,8 +184,29 @@ it('lets exact actions through without calling the checker', function () {
     Classification::assertNothingClassified();
 });
 
-it('checks an addition with OpenAI Decisions and the OpenAI key', function () {
+it('checks an addition with Laravel AI’s default classifier without an OpenAI key', function () {
     config([
+        'atlas.checker.provider' => null,
+        'ai.providers.openai.key' => null,
+        'ai.providers.typesafe.key' => 'classification-key',
+    ]);
+
+    $url = 'https://api.typesafe.ai/v1/systemone';
+    Http::preventStrayRequests()->fake([
+        $url => Http::response(['answers' => ['c0_clear' => ['type' => 'noul', 'noul' => 0.95]]]),
+    ]);
+
+    $operation = ['action' => 'add', 'temp_id' => -1, 'title' => 'Keyboard shortcuts'];
+    expect(app(CheckChanges::class)->handle([], [$operation]))->toBe([$operation]);
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url
+        && $request->hasHeader('Authorization', 'Bearer classification-key')
+        && $request['questions']['c0_clear']['type'] === 'noul');
+});
+
+it('can opt into OpenAI Decisions for change checks', function () {
+    config([
+        'atlas.checker.provider' => 'openai',
         'ai.providers.openai.key' => 'test-key',
         'ai.providers.openai.url' => 'https://api.openai.com/v1',
         'ai.providers.openai.models.classification.default' => 'sdk-classification-default',

@@ -22,17 +22,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Checker (OpenAI Decisions through laravel/ai classification)
+    | Change checks (Laravel AI classification)
     |--------------------------------------------------------------------------
     |
-    | Uses the same OpenAI API key as the planner.
+    | Use Laravel AI's default classifier unless the project selects another.
     |
     */
 
     'checker' => [
-        'provider' => 'openai',
+        'provider' => env('ATLAS_CHECKER_PROVIDER'),
         'timeout' => 20,
-        // Questions per Decisions request. Larger batches are split.
+        // Questions per classification request. Larger batches are split.
         'max_questions' => 150,
         'thresholds' => [
             // Hold a change when P(it goes against a rule) reaches this value.

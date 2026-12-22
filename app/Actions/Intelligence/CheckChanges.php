@@ -386,7 +386,8 @@ final class CheckChanges
      */
     private function classify(): array
     {
-        abort_if(! Classification::isFaked() && blank(config('ai.providers.openai.key')), 503, 'Set OPENAI_API_KEY to check map changes.');
+        $provider = config('atlas.checker.provider') ?? config('ai.default_for_classification');
+        abort_if(! Classification::isFaked() && blank(config("ai.providers.{$provider}.key")), 503, 'The change check is unavailable. Try again.');
         $redactor = new UrlRedactor;
         $state = $redactor->redactValue($this->state);
         $answers = [];
@@ -404,7 +405,7 @@ final class CheckChanges
                 $response = Classification::of($state)
                     ->questions($questions)
                     ->timeout((int) config('atlas.checker.timeout', 20))
-                    ->classify(config('atlas.checker.provider'));
+                    ->classify($provider);
 
                 foreach ($questions as $key => $question) {
                     $answer = $response->answer($key);

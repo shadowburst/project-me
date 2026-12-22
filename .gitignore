@@ -16,6 +16,8 @@
 /tests/Browser/Traces
 .env
 /.env.before_lerd
+/.env.lerd_override
+/.lerd.local.yaml
 .env.backup
 .env.production
 .phpactor.json

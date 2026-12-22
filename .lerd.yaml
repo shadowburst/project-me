@@ -1,3 +1,5 @@
+domains:
+  - project-me-php
 secured: true
 services:
   - postgres

@@ -114,7 +114,7 @@ it('confirms a duplicate once and releases its child node in the same exchange',
 });
 
 it('does not send a brief or an edit when provider keys are missing', function () {
-    config(['ai.providers.openai.key' => '']);
+    config(['ai.providers.openai.key' => '', 'ai.providers.typesafe.key' => '']);
     $this->postJson('/projects', ['message' => 'Draw an atlas'])->assertStatus(503);
     $project = $this->postJson('/projects', ['example' => true])->assertCreated()->json('project');
     $this->postJson('/projects/'.$project['id'].'/actions', ['version' => 1, 'action' => 'add', 'title' => 'Roadmap'])
