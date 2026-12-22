@@ -1,7 +1,7 @@
 domains:
-  - project-me-php
+    - project-me-php
 secured: true
 services:
-  - postgres
+    - postgres
 workers:
-  - reverb
+    - reverb
