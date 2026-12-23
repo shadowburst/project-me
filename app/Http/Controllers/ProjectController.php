@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProjectController extends Controller
 {
@@ -26,7 +27,7 @@ class ProjectController extends Controller
             $projects = Project::forUser($actor)->orderByDesc('updated_at')->get();
             $project ??= $projects->find($actor->last_project_id) ?? $projects->first();
             if ($project) {
-                $state = $this->map->handle($actor, $project);
+                $state = $this->map->opening($actor, $project, $request->integer('item'));
                 if ($actor->last_project_id !== $project->id) {
                     $actor->last_project_id = $project->id;
                     $actor->save();
@@ -43,8 +44,23 @@ class ProjectController extends Controller
         ]);
     }
 
-    public function map(Request $request, Project $project): JsonResponse
+    public function map(Request $request, Project $project): JsonResponse|StreamedResponse
     {
+        if ($request->integer('since', -1) === $project->version) {
+            $project->authorizeMember($request->user());
+
+            return response()->json(null, 204)->header('Cache-Control', 'private, no-store');
+        }
+
+        if ($request->prefers(['application/json', 'application/x-ndjson']) === 'application/x-ndjson') {
+            $project->authorizeMember($request->user());
+            abort_if($request->integer('version') !== $project->version, 409);
+
+            return response()->stream(function () use ($project) {
+                yield from $this->map->stream($project);
+            }, headers: ['Content-Type' => 'application/x-ndjson', 'Cache-Control' => 'private, no-store']);
+        }
+
         return response()->json($this->map->handle($request->user(), $project))->header('Cache-Control', 'private, no-store');
     }
 
@@ -55,8 +71,12 @@ class ProjectController extends Controller
 
     public function store(Request $request, CreateProject $create): JsonResponse
     {
-        $input = $request->validate(['message' => 'required_unless:example,true|string|max:16000', 'example' => 'sometimes|boolean']);
-        [$project,$receipt] = $create->handle($request->user(), $input['message'] ?? 'Explore Project Me', $request->boolean('example'));
+        $input = $request->validate([
+            'message' => 'required_unless:example,true|string|max:16000',
+            'example' => 'sometimes|boolean',
+            'large' => 'sometimes|boolean|prohibited_unless:example,true',
+        ]);
+        [$project,$receipt] = $create->handle($request->user(), $input['message'] ?? 'Explore Project Me', $request->boolean('example'), $request->boolean('large'));
 
         return response()->json(['project' => $this->map->handle($request->user(), $project->refresh()), 'receipt' => $receipt], 201);
     }

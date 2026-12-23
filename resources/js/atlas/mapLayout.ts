@@ -1,132 +1,87 @@
 import type { Item } from './types';
 
+// Item IDs are positive. Zero represents the project in the drawing only.
+export type Edge = { source: number; target: number; related: boolean };
+export type Point = { x: number; y: number };
+export type Positions = Map<number, Point>;
+
+// Use the full tree for spacing even while only the first branches have arrived.
+export function seed(
+    children: Record<number, number[]>,
+    previous: Positions = new Map(),
+) {
+    const order = [0];
+    for (const id of order)
+        for (const child of children[id] ?? []) order.push(child);
+    const weights = new Map<number, number>();
+    for (const id of order.reverse()) {
+        const group = children[id] ?? [];
+        weights.set(
+            id,
+            1 + group.reduce((sum, child) => sum + weights.get(child)!, 0),
+        );
+    }
+    const positions: Positions = new Map([[0, { x: 0, y: 0 }]]);
+    for (const [parent, point] of positions) {
+        const group = children[parent] ?? [];
+        const distance = Math.min(
+            68 * Math.sqrt(weights.get(parent)!),
+            220 * group.length,
+        );
+        group.forEach((id, i) => {
+            const angle = (i * 2 * Math.PI) / group.length;
+            positions.set(
+                id,
+                previous.get(id) ?? {
+                    x:
+                        point.x +
+                        Math.cos(angle) * distance * (parent === 0 ? 1.4 : 1),
+                    y: point.y + Math.sin(angle) * distance,
+                },
+            );
+        });
+    }
+    return positions;
+}
+
 export function tree(items: Item[]) {
     const children = new Map<number | null, Item[]>();
-    const byId = new Map<number, Item>();
-    const tones = new Map<number, number>();
     for (const item of items) {
-        byId.set(item.id, item);
         const group = children.get(item.parent_id) ?? [];
         group.push(item);
         children.set(item.parent_id, group);
     }
     const outline = [];
-    const levels = new Map<number, number>();
-    // Offset each sibling from its parent by the golden angle, before pagination.
-    const angle = 137.5;
     const stack = (children.get(null) ?? [])
-        .map((item, i) => ({ item, depth: 1, tone: (i + 1) * angle }))
+        .map((item, i) => ({ item, depth: 1, tone: (i + 1) * 137.5 }))
         .reverse();
     while (stack.length) {
-        const { item, depth, tone } = stack.pop()!;
-        levels.set(item.id, depth);
-        tones.set(item.id, tone);
-        outline.push({ item, depth });
-        const group = children.get(item.id) ?? [];
+        const row = stack.pop()!;
+        outline.push(row);
+        const group = children.get(row.item.id) ?? [];
         for (let i = group.length - 1; i >= 0; i--)
             stack.push({
                 item: group[i],
-                depth: depth + 1,
-                tone: tone + (i + 1) * angle,
+                depth: row.depth + 1,
+                tone: row.tone,
             });
     }
-    return { byId, children, outline, levels, tones };
+    return { children, outline };
 }
 
-// Compare all ideas at a depth, including those on other pages.
-export function branchWeights({ levels, children }: ReturnType<typeof tree>) {
-    const largest = new Map<number, number>();
-    for (const [id, depth] of levels) {
-        largest.set(
-            depth,
-            Math.max(largest.get(depth) ?? 1, children.get(id)?.length ?? 0),
-        );
+export function connections(items: Item[]) {
+    const ids = new Set(items.map((item) => item.id));
+    const edges: Edge[] = [];
+    for (const { id, parent_id, related_ids } of items) {
+        edges.push({ source: parent_id ?? 0, target: id, related: false });
+        // Relations are stored on both ends.
+        for (const other of related_ids)
+            if (id < other && ids.has(other))
+                edges.push({ source: id, target: other, related: true });
     }
-    return (id: number) =>
-        Math.sqrt(
-            (children.get(id)?.length ?? 0) / largest.get(levels.get(id)!)!,
-        );
+    return edges;
 }
 
-// Damped spring, sampled by elapsed time so a slow frame cannot add energy.
-export function spring(t: number, damping = 8.5) {
-    if (t <= 0) return 0;
-    if (t >= 1) return 1;
-    return (
-        1 -
-        Math.exp(-damping * t) *
-            (Math.cos(7 * t) + (damping / 7) * Math.sin(7 * t))
-    );
-}
-
-export type Place = {
-    x: number;
-    y: number;
-    z: number;
-    radius: number;
-    side: 'left' | 'right' | 'above' | 'below' | 'center';
-};
-
-// Keep a readable minimum size, even if a single idea has hundreds of children.
-export function capacity(w: number, h: number) {
-    if (w < 740) return w < 360 ? 4 : 6;
-    return 2 * Math.max(1, Math.min(5, Math.floor(h / 115)));
-}
-
-// x and y are the resting screen coordinates. z is distance towards the viewer.
-export function layout(
-    w: number,
-    h: number,
-    weights: number[],
-    focused: boolean,
-) {
-    const portrait = w < 740;
-    const compact = portrait && h < 500;
-    const short = portrait && h < 420;
-    const count = weights.length;
-    const center = {
-        x: 0,
-        y: focused
-            ? short
-                ? -20
-                : -Math.min(42, h * 0.1)
-            : -Math.min(h * 0.13, 38),
-        z: 0,
-        radius: focused && (h < 450 || compact) ? 16 : portrait ? 26 : 40,
-        side: 'center',
-    } as const;
-    const places: Place[] = [center];
-    const cardClearance = focused
-        ? Math.min(162, Math.max(132, w * 0.175)) + 46
-        : 0;
-    for (let i = 0; i < count; i++) {
-        const sign = i % 2 === 0 ? -1 : 1;
-        const rows = Math.ceil((count - (i % 2)) / 2);
-        const row = Math.floor(i / 2);
-        const offset = row - (rows - 1) / 2;
-        const radius = 10 + (compact ? 5 : portrait ? 12 : 20) * weights[i];
-        if (portrait) {
-            places.push({
-                x: offset * Math.min(190, w / rows),
-                y: sign * (h / 2 - (short ? 60 : compact ? 81 : 94)),
-                z: sign * 140 + offset * 40,
-                radius,
-                side: sign < 0 ? 'above' : 'below',
-            });
-        } else {
-            const t = rows === 1 ? sign * 0.16 : offset / (rows - 1);
-            const distance = Math.max(
-                cardClearance,
-                Math.min(365, w * (0.232 - 0.09 * Math.abs(t))),
-            );
-            places.push({
-                x: sign * Math.min(distance * 1.08, w * 0.24),
-                y: t * Math.min(h - 136, rows * 147) * 0.92,
-                z: 385 * t + sign * 43,
-                radius,
-                side: sign < 0 ? 'left' : 'right',
-            });
-        }
-    }
-    return places;
+export function radius(depth: number) {
+    return 8 + 26 * 0.58 ** depth;
 }

@@ -106,23 +106,30 @@ class ApplyChanges
             // Reserve PostgreSQL IDs so a whole branch, including its parents, fits in one insert.
             $count = count(array_filter($operations, fn ($op) => ($op['action'] ?? null) === 'add'));
             $ids = $count ? DB::select("select nextval(pg_get_serial_sequence('items', 'id')) as id from generate_series(1, ?)", [$count]) : [];
-            $rows = [];
+            $pending = [];
             $index = 0;
             foreach ($operations as $operation) {
                 Validator::make($operation, $this->rules($operation['action'] ?? null))->validate();
                 if ($operation['action'] === 'add') {
-                    $rows[] = $this->add($operation, $ids[$index++]->id)->getAttributes();
+                    $item = $this->add($operation, $ids[$index++]->id);
+                    $pending[$item->id] = $item;
 
                     continue;
                 }
-                if ($rows) {
-                    Item::insert($rows);
-                    $rows = [];
+                // Include links between new nodes in the insert instead of two updates per link.
+                if ($operation['action'] === 'relate') {
+                    $this->relate($operation, $pending);
+
+                    continue;
+                }
+                if ($pending) {
+                    Item::insert(array_map(fn (Item $item) => $item->getAttributes(), $pending));
+                    $pending = [];
                 }
                 $this->apply($operation);
             }
-            if ($rows) {
-                Item::insert($rows);
+            if ($pending) {
+                Item::insert(array_map(fn (Item $item) => $item->getAttributes(), $pending));
             }
             if ($questionId !== null && isset($operations[0]['batch']) && $this->temp) {
                 $this->resolveReferences($operations[0]);
@@ -165,7 +172,6 @@ class ApplyChanges
             'edit' => $this->edit($op),
             'move' => $this->move($op),
             'status' => $this->status($op),
-            'relate' => $this->relate($op),
             'link' => $this->link($op),
             'archive' => $this->archive($op),
             'rule' => $this->rule($op),
@@ -278,8 +284,11 @@ class ApplyChanges
         $this->itemIds[] = $item->id;
     }
 
-    /** @param array<string, mixed> $op */
-    private function relate(array $op): void
+    /**
+     * @param  array<string, mixed>  $op
+     * @param  array<int, Item>  $pending
+     */
+    private function relate(array $op, array $pending): void
     {
         $item = $this->item($op['item_id']);
         $related = $this->item($op['related_id'], 'related_id');
@@ -295,7 +304,10 @@ class ApplyChanges
         foreach ([[$item, $related], [$related, $item]] as [$from, $to]) {
             if (! in_array($to->id, $from->related_ids ?? [], true)) {
                 $this->touch($from, 'item');
-                $from->update(['related_ids' => [...($from->related_ids ?? []), $to->id]]);
+                $from->related_ids = [...($from->related_ids ?? []), $to->id];
+                if (! isset($pending[$from->id])) {
+                    $from->save();
+                }
                 $changed = true;
             }
         }

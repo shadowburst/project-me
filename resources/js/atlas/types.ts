@@ -38,6 +38,7 @@ export type HistoryEntry = {
     changes: string[];
 };
 export type Project = ProjectSummary & {
+    branches?: Record<number, number[]>;
     owner_id: number;
     version: number;
     items: Item[];

@@ -16,15 +16,13 @@ import {
     X,
 } from 'lucide-react';
 import {
-    lazy,
-    Suspense,
     useEffect,
     useEffectEvent,
     useLayoutEffect,
     useRef,
     useState,
 } from 'react';
-import { flushSync } from 'react-dom';
+import AtlasMap from '../atlas/AtlasMap';
 import { post, useProjectUpdates } from '../atlas/client';
 import { Textarea } from '../atlas/Fields';
 import {
@@ -49,14 +47,7 @@ import type {
 import Welcome, { Brand } from '../atlas/Welcome';
 import '../atlas/shell.css';
 
-const AtlasMap = lazy(() => import('../atlas/AtlasMap'));
-const openingMap = (
-    <span className="sr-only" role="status">
-        Opening map…
-    </span>
-);
 type Result = { project: Project; receipt: Receipt };
-type Reveal = { ids: number[]; animate: boolean };
 
 function FocusPath({
     project,
@@ -136,9 +127,8 @@ export default function Atlas({
     login_error,
 }: AtlasProps) {
     const [project, setProject] = useState(initial);
-    // The server's renderToString cannot wait for the lazy map module.
-    const [mounted, setMounted] = useState(false);
-    useEffect(() => setMounted(true), []);
+    const loading = !!project?.branches;
+    const [loadFailed, setLoadFailed] = useState(false);
     const [palette, setPalette] = useState<Palette>(user?.palette ?? 'chalk');
     const [savingPalette, setSavingPalette] = useState(false);
     const [paletteError, setPaletteError] = useState('');
@@ -148,9 +138,7 @@ export default function Atlas({
         action: PickAction;
         target: number | null;
     } | null>(null);
-    const [reveal, setReveal] = useState<Reveal | null>(
-        focus ? { ids: [focus], animate: false } : null,
-    );
+    const [reveal, setReveal] = useState<number[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(login_error ?? '');
     const [reply, setReply] = useState<Receipt | null>(null);
@@ -211,6 +199,7 @@ export default function Atlas({
         event.preventDefault();
         const number = new URLSearchParams(location.search).get('item');
         const target = project.items.find((i) => String(i.number) === number);
+        if (number && !target && loading) return location.reload();
         if (number && !target) history.replaceState({ atlas: base }, '', base);
         if (pick) focusItem(target?.id ?? null);
         else select(target?.id ?? null);
@@ -219,24 +208,37 @@ export default function Atlas({
         window.addEventListener('atlas:restore', restore);
         return () => window.removeEventListener('atlas:restore', restore);
     }, []);
-    useProjectUpdates(project, (next) => {
-        setProject(next);
-        setReply(null);
-        setPick(null);
-        if (!next.history.some((h) => h.exchange_id === exchange))
-            setExchange(null);
-        setUpdated('Map updated by another editor');
-        if (selected && !next.items.some((i) => i.id === selected)) {
-            setSelected(null);
-            setView(null);
-        }
-        if (question && !next.questions.some((q) => q.id === question.id)) {
-            setQuestion(null);
-            setUpdated(
-                'Another editor closed this question. Review your message before sending.',
+    useProjectUpdates(
+        project,
+        (next) => {
+            setProject(next);
+            setReply(null);
+            setPick(null);
+            if (!next.history.some((h) => h.exchange_id === exchange))
+                setExchange(null);
+            setUpdated('Map updated by another editor');
+            if (selected && !next.items.some((i) => i.id === selected)) {
+                setSelected(null);
+                setView(null);
+            }
+            if (question && !next.questions.some((q) => q.id === question.id)) {
+                setQuestion(null);
+                setUpdated(
+                    'Another editor closed this question. Review your message before sending.',
+                );
+            }
+        },
+        (next) => {
+            setProject((current) =>
+                current?.branches &&
+                current.id === next.id &&
+                current.version === next.version
+                    ? next
+                    : current,
             );
-        }
-    });
+        },
+        () => setLoadFailed(true),
+    );
 
     async function run(task: () => Promise<void>) {
         if (busy) return false;
@@ -261,76 +263,10 @@ export default function Atlas({
         setQuestion(null);
         setReveal(null);
     }
-    function transition(id: number | null, change: () => void) {
-        if (
-            !document.startViewTransition ||
-            matchMedia('(prefers-reduced-motion: reduce)').matches
-        ) {
-            change();
-            return;
-        }
-        const out = id === null || focused?.parent_id === id;
-        const label =
-            id !== target &&
-            document.querySelector<HTMLElement>(
-                out ? '.lens.center .lens-label' : `[data-branch="${id}"]`,
-            );
-        const oldTitle = label && label.querySelector('.lens-title')!;
-        const title = oldTitle && oldTitle.getBoundingClientRect();
-        const oldStyle = oldTitle && getComputedStyle(oldTitle);
-        const fontSize = oldStyle && parseFloat(oldStyle.fontSize);
-        const singleLine =
-            title &&
-            oldStyle &&
-            title.height <= parseFloat(oldStyle.lineHeight) + 1;
-        // The live label travels with the camera. Exclude its old copy from the fading map.
-        if (label) label.style.viewTransitionName = 'old-label';
-        document.documentElement.style.removeProperty('--depart-transform');
-        document.documentElement.style.removeProperty('--depart-hole');
-        const transition = document.startViewTransition(() => {
-            if (label) label.style.removeProperty('view-transition-name');
-            flushSync(change);
-            if (!title || !fontSize) return;
-            const next = document.querySelector<HTMLElement>(
-                out
-                    ? `[data-branch="${target}"] .lens-title`
-                    : '.lens.center .lens-title',
-            );
-            if (!next) return;
-            const rect = next.getBoundingClientRect();
-            const style = getComputedStyle(next);
-            // Match the exact width unless wrapping changes the shape of the title.
-            const scale =
-                singleLine &&
-                rect.width &&
-                rect.height <= parseFloat(style.lineHeight) + 1
-                    ? title.width / rect.width
-                    : fontSize / parseFloat(style.fontSize);
-            const dx = title.x - rect.x + (title.width - rect.width) / 2;
-            const dy = title.y - rect.y + (title.height - rect.height) / 2;
-            next.animate(
-                [
-                    {
-                        transform: `translate(${dx}px, ${dy}px) scale(${scale})`,
-                    },
-                    { transform: 'none' },
-                ],
-                { duration: 245, easing: 'cubic-bezier(.27,.01,.18,1)' },
-            );
-        });
-        // A faster navigation can replace the animation before its first frame.
-        void transition.ready.catch((error) => {
-            if (error.name !== 'AbortError') throw error;
-        });
-    }
-    function select(id: number | null, scrubbing = false) {
+    function select(id: number | null) {
         setReply(null);
-        const change = () => {
-            if (pick) setPick({ ...pick, target: id });
-            else focusItem(id);
-        };
-        if (scrubbing) change();
-        else transition(id, change);
+        if (pick) setPick({ ...pick, target: id });
+        else focusItem(id);
     }
     function openAction(name: View | PickAction) {
         setReply(null);
@@ -398,7 +334,7 @@ export default function Atlas({
         if (ids.length) {
             const first = next.items.find((i) => i.id === ids[0]);
             focusItem(first?.parent_id ?? null);
-            setReveal({ ids, animate: true });
+            setReveal(ids);
         }
         if (selected && !next.items.some((i) => i.id === selected))
             focusItem(null);
@@ -542,7 +478,7 @@ export default function Atlas({
                     signedIn={!!user}
                     busy={busy}
                     error={error}
-                    example={() => create({ example: true })}
+                    example={(large) => create({ example: true, large })}
                     submit={(value) =>
                         user
                             ? create({ message: value })
@@ -571,52 +507,43 @@ export default function Atlas({
             <Head
                 title={item ? `${item.title} · ${project.name}` : project.name}
             />
-            <Suspense fallback={openingMap}>
-                {mounted ? (
-                    <AtlasMap
-                        project={project}
-                        picking={!!pick}
-                        details={
-                            pick && item ? (
-                                <div className="item-details destination atlas-ui">
-                                    {allowed?.(target) ? (
-                                        <button
-                                            className="solid"
-                                            disabled={busy}
-                                            onClick={confirmTarget}
-                                        >
-                                            <Check size={16} />{' '}
-                                            {pick.action === 'Move'
-                                                ? 'Move here'
-                                                : 'Relate to this node'}
-                                        </button>
-                                    ) : (
-                                        <p>
-                                            {destinationHint(
-                                                pick.action,
-                                                item,
-                                                target,
-                                            )}
-                                        </p>
-                                    )}
-                                </div>
+            <AtlasMap
+                project={project}
+                picking={!!pick}
+                details={
+                    pick && item ? (
+                        <div className="item-details destination atlas-ui">
+                            {allowed?.(target) ? (
+                                <button
+                                    className="solid"
+                                    disabled={busy}
+                                    onClick={confirmTarget}
+                                >
+                                    <Check size={16} />{' '}
+                                    {pick.action === 'Move'
+                                        ? 'Move here'
+                                        : 'Relate to this node'}
+                                </button>
                             ) : (
-                                item && (
-                                    <ItemDetails
-                                        {...{ item, busy, act, view }}
-                                        open={openAction}
-                                    />
-                                )
-                            )
-                        }
-                        selected={target}
-                        onSelect={select}
-                        reveal={reveal}
-                    />
-                ) : (
-                    openingMap
-                )}
-            </Suspense>
+                                <p>
+                                    {destinationHint(pick.action, item, target)}
+                                </p>
+                            )}
+                        </div>
+                    ) : (
+                        item && (
+                            <ItemDetails
+                                {...{ item, act, view }}
+                                busy={busy || loading}
+                                open={openAction}
+                            />
+                        )
+                    )
+                }
+                selected={target}
+                onSelect={select}
+                reveal={reveal}
+            />
             <div className="atlas-ui chrome">
                 <header>
                     {pick && item ? (
@@ -632,7 +559,7 @@ export default function Atlas({
                         <>
                             <Brand />
                             {switcher}
-                            <nav>
+                            <nav inert={loading}>
                                 <button
                                     aria-label="Add node"
                                     title="Add node"
@@ -714,7 +641,7 @@ export default function Atlas({
                         <form
                             onSubmit={async (e) => {
                                 e.preventDefault();
-                                if (!message.trim()) return;
+                                if (loading || !message.trim()) return;
                                 if (
                                     await run(async () =>
                                         receive(
@@ -760,7 +687,7 @@ export default function Atlas({
                             />
                             <button
                                 className="solid"
-                                disabled={busy || !message.trim()}
+                                disabled={loading || busy || !message.trim()}
                                 aria-label="Send"
                             >
                                 {busy ? (
@@ -828,6 +755,20 @@ export default function Atlas({
                         close={closeAction}
                     />
                 )}
+                {loading && (
+                    <div className="notice" role="status">
+                        {loadFailed ? (
+                            <>
+                                Could not load the full map.{' '}
+                                <button onClick={() => location.reload()}>
+                                    Reload
+                                </button>
+                            </>
+                        ) : (
+                            `Loading map… ${project.items.length} nodes`
+                        )}
+                    </div>
+                )}
                 {reply && !error && !updated && (
                     <div
                         className="notice receipt"
@@ -849,10 +790,7 @@ export default function Atlas({
                                             ? affected.id
                                             : affected.parent_id,
                                     );
-                                    setReveal({
-                                        ids: reply.item_ids,
-                                        animate: false,
-                                    });
+                                    setReveal(reply.item_ids);
                                 }}
                             >
                                 Show

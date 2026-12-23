@@ -58,6 +58,26 @@ it('applies a batch with temporary references as one undoable change', function 
         ->and($this->project->fresh()->next_number)->toBe(3);
 });
 
+it('saves and undoes links between existing and newly added nodes in one batch', function () {
+    [$parent] = seedBranch($this->project, $this->owner);
+    $receipt = applyProjectChanges($this->project, $this->owner, [
+        ['action' => 'add', 'title' => 'Station', 'temp_id' => -1],
+        ['action' => 'relate', 'item_id' => $parent->id, 'related_id' => -1],
+        ['action' => 'add', 'title' => 'Interchange', 'temp_id' => -2],
+        ['action' => 'relate', 'item_id' => -1, 'related_id' => -2],
+    ]);
+
+    $station = Item::where('title', 'Station')->firstOrFail();
+    $interchange = Item::where('title', 'Interchange')->firstOrFail();
+    expect($station->related_ids)->toBe([$parent->id, $interchange->id])
+        ->and($parent->fresh()->related_ids)->toBe([$station->id])
+        ->and($interchange->related_ids)->toBe([$station->id]);
+
+    applyProjectChanges($this->project, $this->owner, [['action' => 'undo', 'change_id' => $receipt['change_id']]]);
+    expect($parent->fresh()->related_ids)->toBe([])
+        ->and(Item::whereNull('archived_at')->count())->toBe(2);
+});
+
 it('rejects a stale version without writing', function () {
     expect(fn () => app(ApplyChanges::class)->handle($this->owner, $this->project, 5, [
         ['action' => 'add', 'title' => 'Map', 'parent_id' => null],

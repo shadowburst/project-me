@@ -7,6 +7,11 @@ use App\Models\Item;
 use App\Models\User;
 use Illuminate\Support\Facades\Mail;
 
+function countMapLinks(string $selector = '.edge'): string
+{
+    return "[...document.querySelectorAll('$selector')].reduce((count, path) => count + path.getAttribute('d').split('M').length - 1, 0)";
+}
+
 it('requests a sign-in link on a phone', function (string $scheme) {
     Mail::fake();
     visit('/', ['colorScheme' => $scheme])->on()->mobile()
@@ -69,37 +74,34 @@ it('saves the account palette and leaves focus on the chat group', function () {
         ->assertNoJavaScriptErrors();
 });
 
-it('pulses the center without opening the outline or restarting navigation', function () {
+it('keeps every node on one map and sizes it by parent depth', function () {
     $this->actingAs(User::factory()->create());
-    $page = visit('/')->click('Explore a Project Me example')
+    $page = visit('/', ['reducedMotion' => 'reduce'])->click('Explore a Project Me example')
         ->click('[aria-label="Dismiss exchange"]')
-        ->click('.center .lens-label')->click('.center .lens-label')
-        ->assertMissing('dialog[open]')
-        ->assertMissing('.lens-description')
+        ->assertVisible('.network')
+        ->assertScript("document.querySelectorAll('.vertex').length", 25)
+        ->assertScript(countMapLinks(), 24)
+        ->assertScript(<<<'JS'
+            () => {
+                const radius = depth => document.querySelector(`[data-depth="${depth}"]`).r.baseVal.value;
+                return radius(0) > radius(1) && radius(1) > radius(2);
+            }
+            JS)
         ->click('[aria-label="Explore Living atlas"]')
-        ->assertVisible('.statuses');
-
-    $page->script(<<<'JS'
-        () => {
-            window.repeatedNavigation = false;
-            const start = document.startViewTransition.bind(document);
-            document.startViewTransition = (...args) => {
-                window.repeatedNavigation = true;
-                return start(...args);
-            };
-        }
-        JS);
-    $page->click('.center .lens-label')
-        ->assertScript('window.repeatedNavigation', false)
-        ->assertQueryStringHas('item', '1')
+        ->assertVisible('.statuses')
+        ->assertScript("document.querySelectorAll('.vertex').length", 25)
+        ->assertScript(countMapLinks('.edge.active'), 4)
+        ->assertScript("document.querySelectorAll('.neighbor').length", 4)
+        ->keys('.map-scene', 'Escape')
+        ->assertMissing('.focus-card')
         ->assertNoJavaScriptErrors();
 });
 
-it('keeps the chat and map tools fixed and follows an idea through each level', function () {
+it('keeps the chat and map tools fixed and follows the selected path', function () {
     $this->actingAs(User::factory()->create());
     $page = visit('/')->click('Explore a Project Me example')
         ->assertVisible('[aria-label="Explore Living atlas"]')
-        ->assertSeeIn('[aria-label="Explore Living atlas"]', 'Zoom into detail')
+        ->assertScript("document.querySelectorAll('.vertex[data-depth=\"2\"]').length", 18)
         ->click('[aria-label="Dismiss exchange"]');
     $positions = "['.composer', '.map-tools'].map(selector => document.querySelector(selector).getBoundingClientRect().x).join(',')";
     $before = $page->script($positions);
@@ -115,19 +117,19 @@ it('keeps the chat and map tools fixed and follows an idea through each level', 
         ->assertNoAccessibilityIssues()
         ->click('[aria-label="Close panel"]')
         ->click('[aria-label="Explore Living atlas"]')
-        ->assertVisible('.center[data-lens="1"] .lens-label')
+        ->assertVisible('.selected[data-depth="1"]')
         ->assertScript("document.querySelector('.composer').getBoundingClientRect().bottom", $chatBottom)
         ->assertSee('One shared map of the project.')
         ->assertVisible('[aria-label="Explore Test keyboard navigation"]')
         ->assertDontSeeIn('[aria-label="Explore Zoom into detail"]', '#2')
         ->click('[aria-label="Explore Zoom into detail"]')
-        ->assertVisible('.center[data-lens="2"] .lens-label')
+        ->assertVisible('.selected[data-depth="2"]')
         ->assertDontSeeIn('.focus-card', '#2')
         ->assertScript("document.querySelector('.composer').getBoundingClientRect().bottom", $chatBottom)
         ->click('.focus-path [title="Living atlas"]')
-        ->assertVisible('.center[data-lens="1"] .lens-label')
+        ->assertVisible('.selected[data-depth="1"]')
         ->click('[aria-label="Return to Project Me"]')
-        ->assertVisible('.center[data-lens="0"] .lens-label')
+        ->assertMissing('.focus-card')
         ->assertNoJavaScriptErrors();
 });
 
@@ -187,6 +189,10 @@ it('browses and searches the map to pick destinations without changing the sourc
         ->click('[aria-label="Explore Team access"]')
         ->click('Relate to this node')
         ->assertSeeIn('.focus-card', 'Living atlas')
+        ->assertVisible('.map-scene[aria-busy="false"]')
+        ->assertScript(countMapLinks('.related.active'), 1)
+        ->assertScript(countMapLinks('.edge:not(.related)'), 24)
+        ->assertVisible('.selected[data-depth="3"]')
         ->click('Relate')
         ->type('[aria-label="Find a node"]', 'Team access')
         ->assertSee('No matching nodes.')
@@ -215,6 +221,9 @@ it('finds an exact destination among 2000 nodes with repeated titles on a phone'
     }
     Item::insert($rows);
     visit('/projects/'.$project['id'].'?item=1', ['reducedMotion' => 'reduce'])->on()->mobile()
+        ->assertVisible('.network')
+        ->assertScript("document.querySelectorAll('.vertex').length", 2001)
+        ->assertScript(countMapLinks(), 2000)
         ->click('Relate')
         ->type('[aria-label="Find a node"]', 'Review')
         ->assertSeeIn('.node-results', 'AI conversations')
@@ -238,213 +247,167 @@ it('restores focus and details from history and links without reverting edits', 
         ->assertQueryStringHas('item', '1')
         ->assertVisible('.focus-card .statuses')
         ->assertMissing('.panel')
-        ->assertScript("Math.abs(document.querySelector('.focus-card').getBoundingClientRect().x + document.querySelector('.focus-card').offsetWidth / 2 - innerWidth / 2) < 2")
+        ->assertScript("document.querySelector('.focus-card').getBoundingClientRect().left >= document.querySelector('.map-scene').getBoundingClientRect().right")
         ->click('Done')
         ->assertSee('Status updated.')
         ->click('[aria-label="Explore Zoom into detail"]')
         ->assertQueryStringHas('item', '2')
         ->assertSeeIn('.focus-card', 'Zoom into detail')
         ->back()
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
+        ->assertSeeIn('.focus-card', 'Living atlas')
         ->assertSeeIn('.statuses [aria-pressed="true"]', 'Done')
         ->back()
-        ->assertVisible('[aria-label="Pulse project"]')
+        ->assertMissing('.focus-card')
         ->assertVisible('[aria-label="Explore Living atlas"] [title="Done"]')
         ->assertMissing('.panel')
         ->forward()
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
+        ->assertSeeIn('.focus-card', 'Living atlas')
         ->forward()
-        ->assertVisible('[aria-label="Pulse Zoom into detail"]')
+        ->assertSeeIn('.focus-card', 'Zoom into detail')
         ->refresh()
-        ->assertVisible('[aria-label="Pulse Zoom into detail"]')
+        ->assertVisible('.selected[data-depth="2"]')
         ->assertSeeIn('.focus-card', 'Zoom into detail')
         ->back()
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
+        ->assertSeeIn('.focus-card', 'Living atlas')
         ->assertNoJavaScriptErrors();
 });
 
-it('uses wheel and pinch to change one level at a time and lets the card scroll', function () {
+it('zooms at the pointer without changing focus and lets the editor scroll', function () {
     $this->actingAs(User::factory()->create());
     $page = visit('/', ['reducedMotion' => 'reduce'])->click('Explore a Project Me example')
-        ->assertVisible('[aria-label="Explore Living atlas"]');
+        ->click('[aria-label="Explore Living atlas"]')
+        ->assertVisible('.selected');
     $page->script(<<<'JS'
         () => {
+            window.scale = () => document.querySelector('.network > g').getScreenCTM().a;
+            window.initial = scale();
             window.zoomAt = (selector, deltaY, ctrlKey) => {
                 const node = document.querySelector(selector);
                 const {x, y, width, height} = node.getBoundingClientRect();
                 const event = new WheelEvent('wheel', {clientX: x + width / 2, clientY: y + height / 2, deltaY, ctrlKey, bubbles: true, cancelable: true});
                 return node.dispatchEvent(event);
             };
+            const point = document.querySelector('.neighbor').getBoundingClientRect();
+            window.anchor = point.x + point.width / 2;
         }
         JS);
-    $page->assertScript("window.zoomAt('[data-branch]', -320, false)", false)
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
-        ->assertScript("window.zoomAt('[data-branch]', -140, true)", false)
-        ->assertVisible('[aria-label="Pulse Zoom into detail"]')
+    $page->assertScript("window.zoomAt('.neighbor', -160, false)", false)
+        ->assertScript('window.scale() > window.initial')
+        ->assertScript("() => { const p = document.querySelector('.neighbor').getBoundingClientRect(); return Math.abs(p.x + p.width / 2 - window.anchor) < 1; }")
+        ->assertScript("window.zoomAt('.map-scene', 100, true)", false)
+        ->assertScript('window.scale() < window.initial')
+        ->assertQueryStringHas('item', '1')
         ->click('Edit')
         ->assertScript("window.zoomAt('.panel textarea', 100, false)")
         ->click('[aria-label="Close panel"]')
-        ->assertScript("window.zoomAt('.center', 140, true)", false)
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
-        ->assertScript("window.zoomAt('.center', 320, false)", false)
-        ->assertVisible('[aria-label="Explore Living atlas"]')
+        ->assertSeeIn('.focus-card', 'Living atlas')
         ->assertNoJavaScriptErrors();
 });
 
-it('resists a single wheel notch and releases the pressure after a pause', function () {
+it('pans without moving the details panel and fits the full network again', function () {
     $this->actingAs(User::factory()->create());
-    $page = visit('/')->click('Explore a Project Me example')
+    $page = visit('/', ['reducedMotion' => 'reduce'])->click('Explore a Project Me example')
         ->click('[aria-label="Explore Living atlas"]')
-        ->assertVisible('[aria-label="Pulse Living atlas"]');
-
-    $result = $page->script(<<<'JS'
-        async () => {
-            const scene = document.querySelector('.map-scene');
-            for (const deltaY of [100, 100, -100]) {
-                scene.dispatchEvent(new WheelEvent('wheel', {deltaY, bubbles: true, cancelable: true}));
-                await new Promise(resolve => setTimeout(resolve, 450));
-                if (!scene.querySelector('[aria-label="Pulse Living atlas"]')) return false;
+        ->assertVisible('.selected')
+        ->assertScript(<<<'JS'
+            () => {
+                const scene = document.querySelector('.map-scene').getBoundingClientRect();
+                const node = document.querySelector('.selected').getBoundingClientRect();
+                return Math.abs(node.x + node.width / 2 - scene.x - scene.width / 2) < 1;
             }
-            return !document.querySelector('.map-outgoing');
-        }
-        JS);
-
-    expect($result)->toBeTrue();
+            JS);
+    $x = $page->script("document.querySelector('.selected').getBoundingClientRect().x");
+    $panel = $page->script("document.querySelector('.focus-card').getBoundingClientRect().x");
+    $page->keys('.map-scene', 'ArrowRight')
+        ->assertScript("document.querySelector('.selected').getBoundingClientRect().x < $x")
+        ->assertScript("document.querySelector('.focus-card').getBoundingClientRect().x", $panel)
+        ->click('[aria-label="Fit map"]')
+        ->assertMissing('.focus-card')
+        ->assertScript(<<<'JS'
+            () => {
+                const scene = document.querySelector('.map-scene').getBoundingClientRect();
+                return [...document.querySelectorAll('.vertex')].every(node => {
+                    const r = node.getBoundingClientRect();
+                    return r.x >= scene.x && r.right <= scene.right && r.y >= scene.y && r.bottom <= scene.bottom;
+                });
+            }
+            JS)
+        ->assertNoJavaScriptErrors();
 });
 
-it('bounces on release and stops a fading flick at the first parent', function () {
+it('shows all 500 nodes and reveals more labels without overlap when zooming', function () {
     $this->actingAs(User::factory()->create());
-    $page = visit('/', ['reducedMotion' => 'no-preference'])->click('Explore a Project Me example')
-        ->click('[aria-label="Explore Living atlas"]')
-        ->click('[aria-label="Explore Zoom into detail"]')
-        ->assertVisible('[aria-label="Pulse Zoom into detail"]');
+    $project = $this->postJson('/projects', ['example' => true])->json('project');
+    $rows = [];
+    foreach (range(25, 500) as $number) {
+        $rows[] = [
+            'project_id' => $project['id'], 'number' => $number, 'title' => 'Task '.$number,
+            'parent_id' => $project['items'][$number % 24]['id'],
+        ];
+    }
+    Item::insert($rows);
+    $page = visit('/projects/'.$project['id'])
+        ->assertVisible('.map-scene[aria-busy="false"] .network')
+        ->assertScript("document.querySelectorAll('.vertex').length", 501)
+        ->assertScript(countMapLinks(), 500);
+    $before = $page->script("document.querySelectorAll('.lens-label').length");
+    $page->keys('.map-scene', ['=', '=', '=', '='])
+        ->assertScript("document.querySelectorAll('.lens-label').length > $before")
+        ->assertScript(<<<'JS'
+            () => {
+                const labels = [...document.querySelectorAll('.lens-label')].map(el => el.getBoundingClientRect());
+                return labels.every(a => labels.every(b => a === b || a.right <= b.left || a.left >= b.right || a.top >= b.bottom || a.bottom <= b.top));
+            }
+            JS)
+        ->assertNoJavaScriptErrors();
+});
 
-    $result = $page->script(<<<'JS'
-        async () => {
-            const scene = document.querySelector('.map-scene');
-            const scroll = deltaY => scene.dispatchEvent(new WheelEvent('wheel', {
-                deltaY, bubbles: true, cancelable: true,
-            }));
-            const sample = async (duration, tail = []) => {
-                const end = performance.now() + duration;
-                const scales = [];
-                while (performance.now() < end) {
-                    if (tail.length) scroll(tail.shift());
-                    await new Promise(requestAnimationFrame);
-                    scales.push(new DOMMatrix(getComputedStyle(scene).transform).a);
+it('opens and revisits Harbor Metro with all of its connections', function () {
+    $this->actingAs(User::factory()->create());
+    $page = visit('/')->click('button:has-text("Explore Harbor Metro")')
+        ->assertVisible('.network')
+        ->assertScript("document.querySelectorAll('.vertex').length", 2533)
+        ->assertScript(countMapLinks('.related'), 3278)
+        ->assertScript(countMapLinks(), 5810)
+        ->assertNoJavaScriptErrors();
+    $harbor = Item::where('title', 'Harbor Quay')->firstOrFail();
+    $orchard = Item::where('title', 'Orchard Quay')->firstOrFail();
+    expect($harbor->related_ids)->toContain($orchard->id);
+    expect($orchard->related_ids)->toContain($harbor->id);
+    // Pest buffers streamed responses. Pause partway through the second record.
+    $page->page()->context()->addInitScript(<<<'JS'
+        const request = window.fetch;
+        window.fetch = async (...args) => {
+            const response = await request(...args);
+            if (!response.headers.get('Content-Type')?.includes('ndjson')) return response;
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            const split = bytes.indexOf(10) + 10;
+            return new Response(new ReadableStream({
+                start(controller) {
+                    controller.enqueue(bytes.slice(0, split));
+                    window.finishMap = () => {
+                        controller.enqueue(bytes.slice(split));
+                        controller.close();
+                    };
                 }
-                return scales;
-            };
-            const release = await sample(800, [100]);
-            const landing = await sample(1100, [180, 155, 130, 110, 90, 75, 62, 50, 40, 30, 20, 10, 5, 2]);
-            const arrival = landing.findIndex(scale => scale > 1);
-            return [
-                Math.min(...release) < 1 && Math.max(...release) > 1,
-                arrival >= 0 && landing.slice(arrival).some(scale => scale < 1),
-                scene.querySelector('.center button').getAttribute('aria-label'),
-                landing.at(-1),
-            ];
-        }
-        JS);
-
-    expect($result)->toBe([true, true, 'Pulse Living atlas', 1]);
-    $page->assertNoJavaScriptErrors();
-});
-
-it('moves through successive parents in one wheel burst', function () {
-    $this->actingAs(User::factory()->create());
-    $page = visit('/', ['reducedMotion' => 'no-preference'])->click('Explore a Project Me example')
-        ->click('[aria-label="Explore Living atlas"]')
-        ->click('[aria-label="Explore Zoom into detail"]')
-        ->assertVisible('[aria-label="Pulse Zoom into detail"]');
-
-    $result = $page->script(<<<'JS'
-        async () => {
-            const scene = document.querySelector('.map-scene');
-            const scroll = deltaY => {
-                scene.dispatchEvent(new WheelEvent('wheel', {
-                    clientX: innerWidth / 2, clientY: innerHeight / 2,
-                    deltaY, bubbles: true, cancelable: true,
-                }));
-            };
-            const waitFor = async condition => {
-                const deadline = performance.now() + 1500;
-                while (!condition() && performance.now() < deadline) await new Promise(requestAnimationFrame);
-            };
-            const label = () => scene.querySelector('.center button').getAttribute('aria-label');
-            for (let n = 0; n < 8; n++) {
-                scroll(80);
-                await new Promise(resolve => setTimeout(resolve, 65));
-            }
-            await waitFor(() => !scene.style.transform);
-            const root = label();
-            scroll(-200);
-            await waitFor(() => Number(scene.style.opacity) > 0.1);
-            const before = Number(scene.style.opacity);
-            scroll(80);
-            await new Promise(requestAnimationFrame);
-            const after = Number(scene.style.opacity);
-            await waitFor(() => !scene.style.transform);
-            return [root, before > after && before < 1, label()];
-        }
-        JS);
-
-    expect($result)->toBe(['Pulse project', true, 'Pulse project']);
-    $page->assertVisible('[aria-label="Pulse project"]')
-        ->back()
-        ->assertVisible('[aria-label="Pulse Living atlas"]')
-        ->assertNoJavaScriptErrors();
-});
-
-it('zooms out at the root and returns without fading the map', function () {
-    $this->actingAs(User::factory()->create());
-    $page = visit('/', ['reducedMotion' => 'no-preference'])->click('Explore a Project Me example')
-        ->click('[aria-label="Dismiss exchange"]')
-        ->assertVisible('[aria-label="Pulse project"]');
-
-    $result = $page->script(<<<'JS'
-        async () => {
-            await document.fonts.ready;
-            const center = document.querySelector('.center');
-            // Let the example map finish its entrance before measuring the resting camera.
-            const timeout = performance.now() + 2000;
-            while (center.style.getPropertyValue('--arrival') !== '1' && performance.now() < timeout) {
-                await new Promise(requestAnimationFrame);
-            }
-            const radius = () => center.querySelector('.node-art').getBoundingClientRect().width / 2;
-            const initial = radius();
-            const position = center.style.transform;
-            const { x, y } = center.getBoundingClientRect();
-            const scroll = (deltaY, dx = 120) => center.dispatchEvent(new WheelEvent('wheel', {
-                clientX: x + dx, clientY: y + 80, deltaY, bubbles: true, cancelable: true,
             }));
-            const start = document.startViewTransition.bind(document);
-            let transitions = 0;
-            document.startViewTransition = (...args) => {
-                transitions++;
-                return start(...args);
-            };
-            scroll(10);
-            await new Promise(requestAnimationFrame);
-            const shrank = radius() < initial && center.getBoundingClientRect().x > x;
-            scroll(-10, -120);
-            await new Promise(requestAnimationFrame);
-            const reversed = radius() === initial;
-            scroll(100, -120);
-            await new Promise(requestAnimationFrame);
-            const followed = center.getBoundingClientRect().x < x;
-            await new Promise(resolve => setTimeout(resolve, 800));
-            const restored = radius() === initial && center.style.transform === position;
-            scroll(-100, 0);
-            await new Promise(requestAnimationFrame);
-            await new Promise(requestAnimationFrame);
-            const preview = !!document.querySelector('.map-scene .lens-description');
-            return { shrank, reversed, followed, restored, transitions, preview };
-        }
+        };
         JS);
-
-    expect($result)->toBe(['shrank' => true, 'reversed' => true, 'followed' => true, 'restored' => true, 'transitions' => 0, 'preview' => false]);
-    $page->assertVisible('[aria-label="Pulse project"]')->assertNoJavaScriptErrors();
+    $page->refresh()->assertVisible('.network')
+        ->assertScript("document.querySelectorAll('.vertex').length > 65")
+        ->assertScript("document.querySelectorAll('.vertex').length < 2533")
+        ->click('.vertex[data-node="'.$harbor->id.'"]')
+        ->assertSeeIn('.focus-card', 'Harbor Quay')
+        ->assertVisible('.node-actions:disabled');
+    $page->script('window.finishMap()');
+    $page
+        ->assertVisible('.map-scene[aria-busy="false"]')
+        ->assertVisible('.node-actions:enabled')
+        ->assertScript("document.querySelectorAll('.vertex').length", 2533)
+        ->assertScript(countMapLinks(), 5810)
+        ->assertSeeIn('.focus-card', 'Harbor Quay')
+        ->assertScript(countMapLinks('.related.active'), 1)
+        ->assertNoJavaScriptErrors();
 });
 
 it('draws a brief, follows up on a task and keeps a confirmed rule in history', function () {

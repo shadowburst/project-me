@@ -1,4 +1,4 @@
-import { ArrowRight, Mail, MailCheck, Orbit } from 'lucide-react';
+import { ArrowRight, Mail, MailCheck, Network, Orbit } from 'lucide-react';
 import { useState } from 'react';
 import { Input, Textarea } from './Fields';
 import projection from './projection.svg';
@@ -35,7 +35,7 @@ export default function Welcome({
     busy: boolean;
     error: string;
     submit: (value: string) => Promise<boolean>;
-    example: () => void;
+    example: (large: boolean) => void;
 }) {
     const [sent, setSent] = useState('');
     return (
@@ -130,10 +130,21 @@ export default function Welcome({
                                     className="example"
                                     type="button"
                                     disabled={busy}
-                                    onClick={example}
+                                    onClick={() => example(false)}
                                 >
                                     <Orbit size={17} />
                                     Explore a Project Me example
+                                </button>
+                            )}
+                            {signedIn && (
+                                <button
+                                    className="example"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => example(true)}
+                                >
+                                    <Network size={17} />
+                                    Explore Harbor Metro · 2,532 nodes
                                 </button>
                             )}
                             {!signedIn && (

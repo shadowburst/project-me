@@ -508,45 +508,7 @@
     }
     .panel {
         animation: panel-in 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-        view-transition-name: map-panel;
         transition: max-height 0.35s ease;
-    }
-    .composer {
-        view-transition-name: map-composer;
-    }
-    :root:has(.workspace)::view-transition-group(*) {
-        animation-duration: 0.32s;
-        animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    :root:has(.workspace)::view-transition-old(root),
-    ::view-transition-old(old-label) {
-        display: none;
-    }
-    :root:has(.workspace)::view-transition-new(root),
-    ::view-transition-new(map-scene) {
-        animation: none;
-        mix-blend-mode: normal;
-    }
-    ::view-transition-old(map-scene) {
-        z-index: 1;
-        mask-image: var(--depart-hole, none);
-        transform-origin: var(--depart-origin, center);
-        transform: var(--depart-transform, none);
-        animation: depart 0.24s linear both;
-        mix-blend-mode: normal;
-    }
-    ::view-transition-old(map-panel):only-child {
-        animation: panel-in 0.27s reverse ease-in both;
-    }
-    ::view-transition-new(map-panel):only-child {
-        animation: none;
-    }
-    ::view-transition-group(map-composer),
-    ::view-transition-group(map-panel) {
-        z-index: 2;
-    }
-    :root:has(.workspace)::view-transition {
-        pointer-events: none;
     }
     .focus-path li,
     .atlas-ui .editor,
@@ -554,11 +516,6 @@
     .receipt,
     .atlas-ui .menu:popover-open {
         animation: resolve 0.22s ease-out;
-    }
-}
-@keyframes depart {
-    to {
-        opacity: 0;
     }
 }
 .receipt > p {
