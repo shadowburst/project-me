@@ -13,9 +13,13 @@ class CreateProject
     public function __construct(private PlanMessage $planner, private UpdateProject $update) {}
 
     /** @return array{Project,array<string,mixed>} */
-    public function handle(User $actor, string $brief, bool $example = false): array
+    public function handle(User $actor, string $brief, bool $example = false, bool $large = false): array
     {
-        $plan = $example ? $this->example() : $this->planner->handle([], $brief);
+        $plan = match (true) {
+            $example && $large => $this->metro(),
+            $example => $this->example(),
+            default => $this->planner->handle([], $brief),
+        };
         $name = Str::limit(trim($plan['name']) ?: 'New project', 120, '');
         $prefix = strtoupper(substr(preg_replace('/[^a-zA-Z]/', '', Str::ascii($name)) ?: 'PM', 0, 3));
         $key = $prefix.'-'.strtoupper(Str::random(4));
@@ -29,6 +33,55 @@ class CreateProject
 
             return [$project, $receipt];
         });
+    }
+
+    /** @return array{operations:list<array<string,mixed>>,reply:string,name:string} */
+    private function metro(): array
+    {
+        $lines = ['Harbor', 'Orchard', 'Museum', 'Crescent', 'Lakeside', 'Summit', 'Airport', 'River', 'University', 'Garden', 'Market', 'Coastal'];
+        $stops = ['Quay', 'Gate', 'Park', 'Square', 'Heights', 'Bridge', 'Exchange', 'Road', 'Village', 'Terminal'];
+        $systems = ['Platforms', 'Signaling', 'Accessibility', 'Passenger information'];
+        $tasks = ['Survey', 'Design review', 'Installation', 'Acceptance test'];
+        $operations = [];
+        $add = function (string $title, ?int $parent, string $description) use (&$operations): int {
+            $id = -count($operations) - 1;
+            $operations[] = ['action' => 'add', 'temp_id' => $id, 'parent_id' => $parent, 'title' => $title, 'description' => $description];
+
+            return $id;
+        };
+        $connect = function (int $a, int $b) use (&$operations): void {
+            $operations[] = ['action' => 'relate', 'item_id' => $a, 'related_id' => $b];
+        };
+
+        $interchanges = [];
+        foreach ($lines as $line) {
+            $route = $add("$line line", null, "Upgrade ten stations on the $line line.");
+            $previous = [];
+            foreach ($stops as $stop) {
+                $station = $add("$line $stop", $route, "Coordinate all four work packages at $line $stop.");
+                if (isset($interchanges[$stop])) {
+                    $connect($station, $interchanges[$stop]);
+                }
+                $interchanges[$stop] = $station;
+                $trades = [];
+                foreach ($systems as $system) {
+                    $package = $add($system, $station, "$system upgrade at $line $stop.");
+                    foreach ($tasks as $task) {
+                        $work = $add($task, $package, "$task for ".strtolower($system)." at $line $stop.");
+                        // Coordinate each phase across consecutive stations and trades.
+                        if (isset($previous[$system][$task])) {
+                            $connect($work, $previous[$system][$task]);
+                        }
+                        if (isset($trades[$task])) {
+                            $connect($work, $trades[$task]);
+                        }
+                        $previous[$system][$task] = $trades[$task] = $work;
+                    }
+                }
+            }
+        }
+
+        return ['name' => 'Harbor Metro', 'reply' => 'Explore 12 lines, 120 stations and their connected work packages.', 'operations' => $operations];
     }
 
     /** @return array{operations:list<array<string,mixed>>,reply:string,name:string} */

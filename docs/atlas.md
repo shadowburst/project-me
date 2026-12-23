@@ -18,6 +18,8 @@ instead of TypeSafe, set `ATLAS_CHECKER_PROVIDER=openai` and use an OpenAI
 key with Decisions access.
 Without keys, sign in and choose **Explore a Project Me example**. Use the
 outline to select a node. Try status changes, named links, rules and Undo.
+For a larger example, choose **New project → Explore Harbor Metro**. This creates
+an editable project with 2,532 nodes and 3,278 cross-links across 12 transit lines.
 
 For live frontend updates, start the Vite worker for each checkout in lerd.
 The project uses Vite Plus. The pnpm workspace exposes its Vite package to lerd.
@@ -47,26 +49,23 @@ input handling in 1.66. `composer test` runs PHP lint, PHPStan and all Pest suit
 - Under Account → Color scheme, choose Chalk (default), Catppuccin, Nord, Gruvbox,
   Solarized or Rosé Pine. Each account keeps one choice across projects. The colors
   follow the system light or dark mode.
-- The Three.js camera positions Echo circles, curved SVG lines and HTML labels.
-  Each circle has up to six rings, one per child. Its size shows the relative
-  child count across all items at the same depth. Sibling colors help you follow
-  each line to its node. A circle beside the title shows status: empty for
-  Planned, half-filled for In progress and checked for Done. Wider screens preview up to two
-  child titles before you enter a branch.
-- Select an idea, scroll up or pinch out over it to bring it to the center. The card shows
-  the title above the icon, then the description and status controls. Select the center
-  again to pulse the map without changing focus. Use Add to create a branch
-  under the selected idea. Large groups have pages. Pinch in or scroll down to
-  go up a level. A light scroll moves the map slightly, then it springs back.
-  Keep pushing to move through successive parents. A flick stops at one level.
-  Reverse the scroll to retrace your path, or point at a different branch to
-  enter it. You can also select an ancestor in the path under the input. Scrolling
-  inside a form or menu stays local. The map zooms around the selected idea while
-  the other branches fade out or in. Use the arrow keys to navigate, and Home to return.
+- Large maps show the first branches and the selected path immediately. The other
+  nodes and links appear in batches. You can pan, zoom and select while they load.
+  Editing becomes available when the full project arrives. The project is the largest
+  circle. Each step down the parent tree reduces the size to a minimum. A solid
+  line connects a child to its parent. A dashed curve connects two related nodes.
+  Parent links hold branches together. Cross-links draw related nodes closer.
+  A worker calculates positions when connections change. The layout stays still
+  while you explore. More titles appear as space permits.
+- Drag to pan. Use the wheel or pinch to zoom at the pointer or between your fingers.
+  Arrow keys pan, + and − zoom, and Home fits the map. The outline lists every node.
+  Select a circle or title to center it and highlight its direct connections.
+  The details and actions stay at the side, or below the map on phones.
+  Click empty space or press Escape to clear the selection. Use Add to create a
+  branch under the selected idea. The path under the input links to its ancestors.
 - Back and Forward follow the ideas you visited, including jumps between branches.
   Reloading or opening `/projects/{project}?item={number}` restores focus and details.
-  Pull an idea to see its connections flex. Release it to let the map settle. This
-  gesture does not change the hierarchy. Reduced motion skips the spring effects.
+  Reduced motion skips camera animations.
 - Select a node to see **Edit**, **Move**, **Relate**, **Links** and **History**.
   Edit shows the full text, permanent link, branch progress, archive review,
   rules and questions. Links shows external references and related nodes. Set the
@@ -123,12 +122,20 @@ increases it, so stale clients get 409 and other editors reload.
 `GET /` renders Inertia `atlas` with `auth.user`, `projects: [{id,name,key}]`,
 `project: Project|null`, and `focus: number|null`. Guests see the sign-in form.
 `GET /projects/{project}?item=42` opens a project at an item **number**.
+Above 200 active nodes, Inertia sends the first 64 nodes in breadth-first order,
+the selected path and a `branches` index of child IDs for layout. The page requests
+`GET /projects/{project}/map?version=N` with `Accept: application/x-ndjson`.
+Each line contains an `items` batch, except the last line, which contains `version`,
+`history`, `questions`, `decisions` and `members`. The client merges nodes by ID
+and retries with the full JSON map if the stream fails or the version changes.
+For live updates, `GET /projects/{project}/map?since=N` returns 204 if the version matches.
 `GET /projects/{project}/items/{item}/versions` takes an active node **id**.
 It returns `[{id,actor,created_at,state}]` in change order. `state` holds the
 saved node fields except `id` and `number`. Only changes that wrote the node
 appear. Undone changes, questions and chat messages do not create versions.
 `POST /preferences/palette` takes and returns `{palette}` for the signed-in user.
-`POST /projects` takes `{message}`. `POST /projects/{project}/actions` takes
+`POST /projects` takes `{message}`, `{example:true}` or `{example:true,large:true}`.
+`POST /projects/{project}/actions` takes
 `{version, action, ...fields}`. `POST /projects/{project}/chat` takes
 `{version,message,item_id?,exchange_id?,question_id?}`. JSON successes return
 `{project, receipt:{message,item_ids:number[],change_id:number|null,exchange_id:number|null}}`.

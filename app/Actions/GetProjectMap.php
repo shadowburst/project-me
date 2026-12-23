@@ -13,16 +13,79 @@ use Illuminate\Support\Facades\DB;
 
 class GetProjectMap
 {
+    private const ITEM_FIELDS = ['id', 'number', 'parent_id', 'title', 'description', 'status', 'links', 'related_ids'];
+
+    /** @return array<string,mixed> */
+    public function opening(User $actor, Project $project, int $number): array
+    {
+        $project->authorizeMember($actor);
+        $items = Item::where('project_id', $project->id)->whereNull('archived_at')->orderBy('number');
+        $parents = (clone $items)->toBase()->pluck('parent_id', 'id')->all();
+        if (count($parents) <= 200) {
+            return $this->handle($actor, $project);
+        }
+
+        // Reserve space for every branch, but send only the first levels and the requested path.
+        $children = [];
+        foreach ($parents as $id => $parent) {
+            $children[$parent ?? 0][] = $id;
+        }
+        $queue = [0];
+        for ($i = 0; count($queue) <= 64 && isset($queue[$i]); $i++) {
+            foreach ($children[$queue[$i]] ?? [] as $child) {
+                $queue[] = $child;
+            }
+        }
+        $preview = array_slice($queue, 1, 64);
+        $focus = $number ? (clone $items)->where('number', $number)->value('id') : null;
+        while ($focus && ! in_array($focus, $preview, true)) {
+            $preview[] = $focus;
+            $focus = $parents[$focus] ?? null;
+        }
+
+        return [
+            ...$project->only('id', 'name', 'key', 'version', 'owner_id'),
+            'branches' => $children,
+            'items' => $items->whereIn('id', $preview)->get(self::ITEM_FIELDS)->toArray(),
+            'decisions' => [], 'questions' => [], 'history' => [], 'members' => [],
+        ];
+    }
+
+    /** @return \Generator<int, string> */
+    public function stream(Project $project): \Generator
+    {
+        $items = Item::where('project_id', $project->id)->whereNull('archived_at')
+            ->orderBy('number')->select(self::ITEM_FIELDS);
+        // PostgreSQL can serialize the JSONB links directly, without hydrating thousands of models.
+        $rows = DB::query()->fromSub($items, 'node')->selectRaw('row_to_json(node) as payload')->cursor();
+        foreach ($rows->chunk(384) as $batch) {
+            yield '{"items":['.$batch->implode('payload', ',')."]}\n";
+        }
+
+        $details = $this->details($project);
+        // Never finish a partial snapshot with history from a different revision.
+        yield json_encode(['version' => $project->refresh()->version, ...$details], JSON_THROW_ON_ERROR)."\n";
+    }
+
     /** @return array<string,mixed> */
     public function handle(User $actor, Project $project): array
     {
         $project->authorizeMember($actor);
-        $id = $project->id;
 
         return [
             ...$project->only('id', 'name', 'key', 'version', 'owner_id'),
-            'items' => Item::where('project_id', $id)->whereNull('archived_at')->orderBy('number')
-                ->get(['id', 'number', 'parent_id', 'title', 'description', 'status', 'links', 'related_ids'])->toArray(),
+            'items' => Item::where('project_id', $project->id)->whereNull('archived_at')->orderBy('number')
+                ->get(self::ITEM_FIELDS)->toArray(),
+            ...$this->details($project),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function details(Project $project): array
+    {
+        $id = $project->id;
+
+        return [
             'decisions' => Decision::where('project_id', $id)->whereNull('retired_at')->orderBy('id')
                 ->get(['id', 'item_id', 'text'])->toArray(),
             'questions' => Question::where('project_id', $id)->whereNull('closed_at')->orderByDesc('id')

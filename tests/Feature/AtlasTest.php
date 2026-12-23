@@ -39,6 +39,38 @@ it('opens an example at a permanent item number and protects edits between users
     $this->actingAs($this->owner)->postJson("/projects/$id/actions", $action)->assertConflict();
 });
 
+it('opens a large project on the selected path and streams only its active items before history', function () {
+    $project = $this->postJson('/projects', ['example' => true])->json('project');
+    $id = $project['id'];
+    $base = "/projects/$id";
+    $rows = [];
+    foreach (range(25, 500) as $number) {
+        $rows[] = ['project_id' => $id, 'number' => $number, 'title' => "Task $number", 'archived_at' => $number === 498 ? now() : null];
+    }
+    DB::table('items')->insert($rows);
+    $parent = DB::table('items')->where('number', 499)->value('id');
+    $focus = DB::table('items')->where('number', 500)->value('id');
+    DB::table('items')->where('id', $focus)->update(['parent_id' => $parent]);
+    $this->get("$base?item=500")->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('focus', $focus)->has('project.items', 66)->has('project.history', 0)
+        ->where('project.items.64.id', $parent)->where('project.items.65.id', $focus));
+
+    $headers = ['Accept' => 'application/x-ndjson'];
+    $body = $this->get("$base/map?version=1", $headers)->assertOk()->streamedContent();
+    $batches = array_map(fn ($line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode("\n", trim($body)));
+    $last = array_pop($batches);
+    expect(count($batches))->toBeGreaterThan(1)
+        ->and(array_column(array_merge(...array_column($batches, 'items')), 'number'))->toBe([...range(1, 497), 499, 500])
+        ->and($last['version'])->toBe(1)
+        ->and($last['history'])->toHaveCount(1);
+    $this->get("$base/map?version=0", $headers)->assertConflict();
+    $this->getJson("$base/map?since=1")->assertNoContent();
+    $this->getJson("$base/map?since=0")->assertJsonCount(499, 'items');
+    $this->actingAs($this->editor)->get($base)->assertForbidden();
+    $this->getJson("$base/map?since=1")->assertForbidden();
+    $this->get("$base/map?version=1", $headers)->assertForbidden();
+});
+
 it('returns only saved versions of the requested node to project members', function () {
     fakeChangeChecks();
     $project = $this->postJson('/projects', ['example' => true])->json('project');

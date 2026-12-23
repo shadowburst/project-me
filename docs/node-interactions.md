@@ -23,9 +23,9 @@
 
 ## Project recommendations
 
-**Remove Expand.** On selection, keep the title, description and status in the
-center. Show one row: **Edit · Move · Relate · Links · History**. Keep Add where
-it is. Include rules and questions in Edit. Keep surrounding branches in place.
+**Selection.** Center the selected node and show its title, description and status in
+a fixed panel. Show one row: **Edit · Move · Relate · Links · History**. Keep Add
+where it is. Include rules and questions in Edit. Keep surrounding branches in place.
 
 **Use hover for emphasis only.** One tap selects the node and reveals the same
 actions as a click. Tab reaches each button. Show keyboard focus. Enter or Space
